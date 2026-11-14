@@ -22,6 +22,12 @@ pub const Key = input.Key;
 pub const Event = input.Event;
 pub const Input = input.Input;
 pub const max_events = input.max_events;
+/// Where a game allocates what outlives a frame (a file's decoded contents, pixels for
+/// `Texture.fromPixels`): `std.heap.wasm_allocator` in the browser (the module's linear
+/// memory, grown as needed) and `std.heap.smp_allocator` in the native tests.
+pub const allocator = @import("engine/memory.zig").allocator;
+const file = @import("engine/file.zig");
+pub const File = file.File;
 pub const Random = @import("engine/random.zig").Random;
 pub const Sound = @import("engine/sound.zig").Sound;
 const ticker = @import("engine/ticker.zig");
@@ -92,6 +98,7 @@ pub fn List(comptime T: type, comptime capacity: usize) type {
 test {
     _ = bridge;
     _ = input;
+    _ = file;
     _ = ticker;
     _ = gfx;
     _ = @import("gfx/viewport.zig");

@@ -30,6 +30,7 @@ const host = if (is_wasm) struct {
     extern "env" fn textureLoad(ptr: [*]const u8, len: u32, size: *[2]u32) i32;
     extern "env" fn fontLoad(info: *FontInfo) i32;
     extern "env" fn soundLoad(ptr: [*]const u8, len: u32) i32;
+    extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32) void;
     extern "env" fn randomSeed() u32;
     extern "env" fn log(ptr: [*]const u8, len: u32) void;
 } else struct {
@@ -46,6 +47,8 @@ const host = if (is_wasm) struct {
     fn soundLoad(_: [*]const u8, _: u32) i32 {
         return -1;
     }
+    /// A fetch that never completes: tests drive `File.hostAlloc` and `hostDone` themselves.
+    fn fileFetch(_: u32, _: [*]const u8, _: u32) void {}
     fn randomSeed() u32 {
         return 7;
     }
@@ -134,6 +137,12 @@ pub fn fontLoad(info: *FontInfo) i32 {
 pub fn soundLoad(path: []const u8) i32 {
     flush();
     return host.soundLoad(path.ptr, @intCast(path.len));
+}
+
+/// Asks the host to `fetch` `path` (relative to the page) for file `id` (engine/file.zig).
+pub fn fileFetch(id: u32, path: []const u8) void {
+    flush();
+    host.fileFetch(id, path.ptr, @intCast(path.len));
 }
 
 /// A seed from the host's randomness, for the game's `Random`.

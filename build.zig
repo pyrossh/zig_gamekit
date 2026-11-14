@@ -27,7 +27,12 @@ pub const Game = struct {
     /// The game module (it imports `gamekit`). Its tests run in `zig build test`.
     root: LazyPath,
     /// Files in `Options.assets_dir` the game loads (Texture.load("assets/<file>"), …).
+    /// Each is fetched, decoded and ready before the game starts.
     assets: []const []const u8 = &.{},
+    /// Whole subdirectories of `Options.assets_dir`, embedded recursively and served as
+    /// "assets/<dir>/<file>" for `File.fetch` to load at run time, as big as you like:
+    /// they are in the site (and the macOS apps), never in the wasm.
+    asset_dirs: []const []const u8 = &.{},
     /// A line under the title on the index page.
     blurb: []const u8 = "",
     /// The controls, shown at the bottom of the game's page until the first key or click.
@@ -41,6 +46,7 @@ pub const Options = struct {
     /// The index page's title.
     title: []const u8 = "Games",
     games: []const Game,
+    /// Where `Game.assets` and `Game.asset_dirs` are: a path in the package (`b.path`).
     assets_dir: ?LazyPath = null,
     /// A test file run in headless Chrome by `zig build test-browser`; it imports
     /// `gamekit_browser` (src/testing/browser.zig).
@@ -79,10 +85,10 @@ pub fn addGames(b: *std.Build, dep: *std.Build.Dependency, options: Options) voi
     for ([_][]const u8{ "index.html", "play.html", "host.js" }) |page| site.add(dep.path(b.fmt("web/{s}", .{page})), page);
     site.write("games.js", gamesJs(b, options));
     if (options.assets_dir) |dir| {
-        for (options.games, 0..) |g, i| for (g.assets, 0..) |asset, j| {
-            if (!firstOf(options.games, i, j)) continue;
-            site.add(dir.path(b, asset), b.fmt("assets/{s}", .{asset}));
-        };
+        for (options.games) |g| {
+            for (g.assets) |asset| site.add(dir.path(b, asset), b.fmt("assets/{s}", .{asset}));
+            for (g.asset_dirs) |sub| site.addDirectory(dir, sub);
+        }
     }
 
     // The JS decoder of the command buffer, generated from the bridge's schema.
@@ -224,8 +230,11 @@ const Site = struct {
     b: *std.Build,
     dir: *std.Build.Step.WriteFile,
     list: std.ArrayList(u8) = .empty,
+    seen: std.StringHashMapUnmanaged(void) = .empty,
 
+    /// Copies `src` to `path` of the site, once however many games name it.
     fn add(s: *Site, src: LazyPath, path: []const u8) void {
+        if ((s.seen.fetchPut(s.b.allocator, path, {}) catch @panic("OOM")) != null) return;
         _ = s.dir.addCopyFile(src, path);
         s.listFile(path);
     }
@@ -235,20 +244,30 @@ const Site = struct {
         s.listFile(path);
     }
 
+    /// Every file under `sub` of the source directory `root`, as "assets/<sub>/<file>".
+    fn addDirectory(s: *Site, root: LazyPath, sub: []const u8) void {
+        const b = s.b;
+        const src = switch (root) {
+            .src_path => |sp| sp,
+            else => @panic("assets_dir must be a path in the package (b.path(...)) to use asset_dirs"),
+        };
+        const io = b.graph.io;
+        var dir = src.owner.root.openDir(io, b.pathJoin(&.{ src.sub_path, sub }), .{ .iterate = true }) catch |err|
+            std.debug.panic("asset_dirs: cannot open {s}/{s}: {t}", .{ src.sub_path, sub, err });
+        defer dir.close(io);
+        var walker = dir.walk(b.allocator) catch @panic("OOM");
+        defer walker.deinit();
+        while (walker.next(io) catch |err| std.debug.panic("asset_dirs: cannot walk {s}: {t}", .{ sub, err })) |entry| {
+            if (entry.kind != .file) continue;
+            const rel = b.pathJoin(&.{ sub, entry.path });
+            s.add(root.path(b, rel), b.fmt("assets/{s}", .{rel}));
+        }
+    }
+
     fn listFile(s: *Site, path: []const u8) void {
         s.list.appendSlice(s.b.allocator, s.b.fmt("    .{{ .path = \"/{s}\", .data = @embedFile(\"{s}\") }},\n", .{ path, path })) catch @panic("OOM");
     }
 };
-
-/// Whether games[i].assets[j] is that asset's first mention (games share assets).
-fn firstOf(games: []const Game, i: usize, j: usize) bool {
-    const asset = games[i].assets[j];
-    for (games[0 .. i + 1], 0..) |g, gi| for (g.assets, 0..) |a, aj| {
-        if (gi == i and aj == j) return true;
-        if (std.mem.eql(u8, a, asset)) return false;
-    };
-    return true;
-}
 
 /// games.js: SITE_TITLE and GAMES (title, blurb, hint and asset paths by name) for the pages.
 fn gamesJs(b: *std.Build, options: Options) []const u8 {

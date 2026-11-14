@@ -390,6 +390,23 @@ void main() { o_col = texel() * v_col; }`;
         const s = handles.get(str(ptr, len));
         return s && s.w === undefined ? s.id : -1;
       },
+      // File.fetch: the bytes go straight into memory the game allocated for them.
+      fileFetch(id, ptr, len) {
+        const path = str(ptr, len);
+        const fail = (err) => {
+          console.warn("[game] fetch " + path + ": " + err);
+          game.fileDone(id, 0);
+        };
+        fetch(path)
+          .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("HTTP " + res.status))))
+          .then((buf) => {
+            const at = game.fileAlloc(id, buf.byteLength);
+            if (buf.byteLength > 0 && at === 0) return fail("out of memory");
+            new Uint8Array(memory.buffer, at, buf.byteLength).set(new Uint8Array(buf));
+            game.fileDone(id, 1);
+          })
+          .catch(fail);
+      },
       randomSeed: () => (Math.random() * 2 ** 32) >>> 0,
       log: (ptr, len) => console.log("[game] " + str(ptr, len)),
     };

@@ -4,6 +4,7 @@
 //!   inputBuffer() -> ptr      where the host writes each frame's input
 //!   frame(dt, w, h)           run the frame's ticks and draw it for a w x h (CSS px) canvas
 //!   probe(i) -> f64           a number for the browser tests
+//!   fileAlloc(id, len) -> ptr, fileDone(id, ok)   a fetched file arriving (kit.File)
 
 const kit = @import("gamekit");
 const A = kit.App(@import("game"));
@@ -24,4 +25,15 @@ export fn frame(dt: f32, w: f32, h: f32) void {
 
 export fn probe(i: u32) f64 {
     return A.probe(i);
+}
+
+/// Called by the host when the fetched file `id` has arrived: where to copy its `len`
+/// bytes (0 if there is no room).
+export fn fileAlloc(id: u32, len: u32) u32 {
+    return kit.File.hostAlloc(id, len);
+}
+
+/// Called by the host after it copied (ok = 1) or failed to fetch the file `id`.
+export fn fileDone(id: u32, ok: u32) void {
+    kit.File.hostDone(id, ok != 0);
 }
