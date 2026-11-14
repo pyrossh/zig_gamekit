@@ -79,7 +79,8 @@ const WKAudiovisualMediaTypeNone: u64 = 0;
 fn startTask(_: Id, _: Sel, _: Id, task: Id) callconv(.c) void {
     const url = msg(Id, msg(Id, task, "request", .{}), "URL", .{});
     const path = std.mem.span(msg([*:0]const u8, msg(Id, url, "path", .{}), "UTF8String", .{}));
-    const file = site.find(path) orelse {
+    // NSURL's `path` is already percent-decoded and has no query.
+    const file = site.findDecoded(path) orelse {
         const err = msg(Id, class("NSError"), "errorWithDomain:code:userInfo:", .{ nsString("game"), @as(i64, 404), @as(Id, null) });
         msg(void, task, "didFailWithError:", .{err});
         return;

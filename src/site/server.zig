@@ -10,12 +10,40 @@ const Io = std.Io;
 pub const File = @import("site_files").File;
 pub const files: []const File = &@import("site_files").files;
 
-/// The file a request target names: the query dropped, "/" meaning "/index.html".
+/// The file a request target names: the query dropped, `%XX` escapes decoded, "/" meaning
+/// "/index.html". A malformed escape (such as "%2") or a path too long to decode names none.
 pub fn find(target: []const u8) ?File {
-    var path = target[0 .. std.mem.indexOfScalar(u8, target, '?') orelse target.len];
-    if (std.mem.endsWith(u8, path, "/")) path = "/index.html";
+    var buf: [1024]u8 = undefined;
+    const raw = target[0 .. std.mem.indexOfAny(u8, target, "?#") orelse target.len];
+    return findDecoded(percentDecode(&buf, raw) orelse return null);
+}
+
+/// The file at `path`, already decoded and without a query (such as NSURL's `path`).
+pub fn findDecoded(decoded: []const u8) ?File {
+    const path = if (std.mem.endsWith(u8, decoded, "/")) "/index.html" else decoded;
     for (files) |f| if (std.mem.eql(u8, f.path, path)) return f;
     return null;
+}
+
+/// `src` with each `%XX` replaced by its byte, in `buf`; null if an escape is malformed
+/// or the result does not fit.
+fn percentDecode(buf: []u8, src: []const u8) ?[]const u8 {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < src.len) : (n += 1) {
+        if (n == buf.len) return null;
+        if (src[i] != '%') {
+            buf[n] = src[i];
+            i += 1;
+            continue;
+        }
+        if (i + 3 > src.len) return null;
+        const hi = std.fmt.charToDigit(src[i + 1], 16) catch return null;
+        const lo = std.fmt.charToDigit(src[i + 2], 16) catch return null;
+        buf[n] = hi * 16 + lo;
+        i += 3;
+    }
+    return buf[0..n];
 }
 
 pub fn contentType(path: []const u8) []const u8 {
@@ -83,5 +111,19 @@ test find {
     try std.testing.expectEqualStrings("/index.html", find("/").?.path);
     try std.testing.expectEqualStrings("/play.html", find("/play.html?game=clockwork").?.path);
     try std.testing.expect(find("/nope.js") == null);
+    try std.testing.expect(find("/play%2") == null);
+    try std.testing.expect(find("/play%zz.html") == null);
+    try std.testing.expectEqualStrings("/play.html", find("/play%2Ehtml#top").?.path);
     try std.testing.expectEqualStrings("application/wasm", contentType("/clockwork.wasm"));
+}
+
+test percentDecode {
+    var buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("assets/Maps/A b/x.dat", percentDecode(&buf, "assets/Maps/A%20b/x.dat").?);
+    try std.testing.expectEqualStrings("a%b", percentDecode(&buf, "a%25b").?);
+    try std.testing.expect(percentDecode(&buf, "a%2") == null);
+    try std.testing.expect(percentDecode(&buf, "a%") == null);
+    try std.testing.expect(percentDecode(&buf, "a%g0") == null);
+    var tiny: [3]u8 = undefined;
+    try std.testing.expect(percentDecode(&tiny, "abcd") == null);
 }
