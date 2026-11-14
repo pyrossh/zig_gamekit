@@ -142,7 +142,9 @@ const Batch = struct {
     }
 };
 
-pub const max_vertices = 16 * 1024;
+/// Vertices per geometry upload: the most a u16 index reaches. A frame with more is sent in
+/// several uploads (200k quads is a dozen), a small game's frame is one.
+pub const max_vertices = 64 * 1024;
 pub const max_indices = max_vertices * 3 / 2;
 pub const max_batches = 512;
 
@@ -249,16 +251,27 @@ pub const Renderer = struct {
     }
 
     /// A quad of the four corners (in order round it) with the four texture coordinates.
-    fn quad(self: *Renderer, tex: i32, corners: [4][2]f32, uv: [4][2]f32, c: Color) void {
+    fn flatQuad(self: *Renderer, tex: i32, corners: [4][2]f32, uv: [4][2]f32, c: Color) void {
         const at = self.reserve(tex, 4, 6);
         const rgba = bytes(c);
         for (corners, uv) |p, t| self.vertex(p[0], p[1], t[0], t[1], rgba, at.slot);
         for ([_]u16{ 0, 1, 2, 0, 2, 3 }) |k| self.index(at.base + k);
     }
 
+    /// A quad of `tex` with a colour at each corner, blended across it: the corners `xy`
+    /// in order round it (top-left, top-right, bottom-right, bottom-left), the texture
+    /// coordinates `uv` of each in 0..1, and `colors` multiplying the texels (use an
+    /// untextured `Texture.none` for plain colour). For terrain with a light per vertex.
+    pub fn quad(self: *Renderer, tex: Texture, uv: [4][2]f32, xy: [4][2]f32, colors: [4]Color) void {
+        const id = if (tex.id < 0) white_texture else tex.id;
+        const at = self.reserve(id, 4, 6);
+        for (xy, uv, colors) |p, t, c| self.vertex(p[0], p[1], t[0], t[1], bytes(c), at.slot);
+        for ([_]u16{ 0, 1, 2, 0, 2, 3 }) |k| self.index(at.base + k);
+    }
+
     /// A box with its top-left at (x, y).
     pub fn rect(self: *Renderer, x: f32, y: f32, w: f32, h: f32, c: Color) void {
-        self.quad(white_texture, .{ .{ x, y }, .{ x + w, y }, .{ x + w, y + h }, .{ x, y + h } }, @splat(.{ 0.5, 0.5 }), c);
+        self.flatQuad(white_texture, .{ .{ x, y }, .{ x + w, y }, .{ x + w, y + h }, .{ x, y + h } }, @splat(.{ 0.5, 0.5 }), c);
     }
 
     /// A line `width` thick from (x1, y1) to (x2, y2).
@@ -267,7 +280,7 @@ pub const Renderer = struct {
         if (len == 0) return;
         const nx = -(y2 - y1) / len * width / 2;
         const ny = (x2 - x1) / len * width / 2;
-        self.quad(white_texture, .{ .{ x1 + nx, y1 + ny }, .{ x2 + nx, y2 + ny }, .{ x2 - nx, y2 - ny }, .{ x1 - nx, y1 - ny } }, @splat(.{ 0.5, 0.5 }), c);
+        self.flatQuad(white_texture, .{ .{ x1 + nx, y1 + ny }, .{ x2 + nx, y2 + ny }, .{ x2 - nx, y2 - ny }, .{ x1 - nx, y1 - ny } }, @splat(.{ 0.5, 0.5 }), c);
     }
 
     /// A filled circle, with as many segments as its size on screen needs.
@@ -307,7 +320,7 @@ pub const Renderer = struct {
         const v_0 = src.y / tex.h;
         const u_1 = (src.x + src.w) / tex.w;
         const v_1 = (src.y + src.h) / tex.h;
-        self.quad(tex.id, corners, .{ .{ u_0, v_0 }, .{ u_1, v_0 }, .{ u_1, v_1 }, .{ u_0, v_1 } }, tint);
+        self.flatQuad(tex.id, corners, .{ .{ u_0, v_0 }, .{ u_1, v_0 }, .{ u_1, v_1 }, .{ u_0, v_1 } }, tint);
     }
 
     /// `s` with its top-left at (x, y), `size` high. ASCII only; other bytes draw as '?'.
@@ -330,7 +343,7 @@ pub const Renderer = struct {
                 const v_1 = (src.y + src.h) / font.tex.h;
                 const w = cw * k;
                 const h = ch_h * k;
-                self.quad(font.tex.id, .{ .{ pen, y }, .{ pen + w, y }, .{ pen + w, y + h }, .{ pen, y + h } }, .{ .{ u_0, v_0 }, .{ u_1, v_0 }, .{ u_1, v_1 }, .{ u_0, v_1 } }, c);
+                self.flatQuad(font.tex.id, .{ .{ pen, y }, .{ pen + w, y }, .{ pen + w, y + h }, .{ pen, y + h } }, .{ .{ u_0, v_0 }, .{ u_1, v_0 }, .{ u_1, v_1 }, .{ u_0, v_1 } }, c);
             }
             pen += font.info.advance[g] * k;
         }
@@ -416,6 +429,41 @@ test "text lays glyphs out by their advances, skipping spaces" {
     try testing.expectEqual(@as(f32, 24), r.vertices[4].x); // 'B' after two 12 px advances
     try testing.expectEqual(@as(f32, 36), r.font.?.width("A B", 20));
     r.end();
+}
+
+test "a quad has a colour per corner and goes through the camera" {
+    var r: Renderer = .{};
+    r.begin(Color.black);
+    r.transform = Transform.scaleTranslate(2, 10, 0);
+    const sheet: Texture = .{ .id = 3, .w = 8, .h = 8 };
+    r.quad(sheet, .{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } }, .{ .{ 0, 0 }, .{ 4, 0 }, .{ 4, 2 }, .{ 0, 2 } }, .{ Color.red, Color.rgb(0, 1, 0), Color.rgb(0, 0, 1), Color.white });
+    try testing.expectEqual(@as(usize, 4), r.vertex_len);
+    try testing.expectEqual(@as(f32, 18), r.vertices[1].x);
+    try testing.expectEqual(@as(f32, 4), r.vertices[2].y);
+    try testing.expectEqual(@as(f32, 1), r.vertices[2].u);
+    try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, r.vertices[0].rgba);
+    try testing.expectEqual([4]u8{ 0, 0, 255, 255 }, r.vertices[2].rgba);
+    try testing.expectEqual(@as(u8, 0), r.vertices[0].slot[0]);
+    try testing.expectEqual(@as(usize, 6), r.index_len);
+    r.end();
+}
+
+test "a frame of 200k quads is sent in parts, a small one in one draw" {
+    var r: Renderer = .{};
+    r.begin(Color.black);
+    r.rect(0, 0, 1, 1, Color.white);
+    r.end();
+    try testing.expectEqual(@as(usize, 1), r.draws);
+    r.begin(Color.black);
+    const tex: Texture = .{ .id = 2, .w = 4, .h = 4 };
+    const uv: [4][2]f32 = .{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } };
+    for (0..200_000) |i| {
+        const x: f32 = @floatFromInt(i % 500);
+        const y: f32 = @floatFromInt(i / 500);
+        r.quad(tex, uv, .{ .{ x, y }, .{ x + 1, y }, .{ x + 1, y + 1 }, .{ x, y + 1 } }, @splat(Color.white));
+    }
+    r.end();
+    try testing.expectEqual((200_000 + max_vertices / 4 - 1) / (max_vertices / 4), r.draws);
 }
 
 test "a frame that fills the buffers is sent in parts" {
