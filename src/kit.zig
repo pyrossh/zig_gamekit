@@ -4,6 +4,8 @@
 //!
 //! A game module (src/games/*.zig) provides:
 //!   title, world_w, world_h, background       what it is and how big its world is
+//!   tick_hz (optional, 60)                    ticks a second; update gets dt = 1 / tick_hz
+//!   world_mode (optional, .window)            world units are the canvas's CSS pixels (world_w/h unused)
 //!   Assets with load()                        its textures and sounds
 //!   State with init(Random)                   everything that changes, as plain data
 //!   Events with slice()                       what a tick reports (for sound)

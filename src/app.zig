@@ -6,7 +6,7 @@
 //!   ...
 //!
 //! (src/main_wasm.zig, built once per game.) Each frame: read the input the host wrote,
-//! run the frame's fixed ticks (key and press events go to the first, presses mapped into
+//! run the frame's fixed ticks (the game's `tick_hz`, 60 by default) (key and press events go to the first, presses mapped into
 //! world coordinates), play their sounds, and draw through the viewport.
 
 const std = @import("std");
@@ -41,11 +41,22 @@ pub const ev_pointer_down = 3;
 
 pub fn App(comptime G: type) type {
     return struct {
+        /// The game's `tick_hz`, 60 if it has none.
+        const tick_hz: u32 = if (@hasDecl(G, "tick_hz")) G.tick_hz else ticker.default_hz;
+        /// Whether the game's `world_mode` is `.window`: world units are the canvas's CSS
+        /// pixels, there is no letterbox, and `world_w` and `world_h` are not needed.
+        const window_world = @hasDecl(G, "world_mode") and G.world_mode == .window;
+
         var state: G.State = undefined;
         var assets: G.Assets = undefined;
         var renderer: gfx.Renderer = undefined;
-        var clock: ticker.Ticker = .{};
-        var viewport: Viewport = Viewport.fit(G.world_w, G.world_h, G.world_w, G.world_h);
+        var clock: ticker.Ticker = .{ .hz = tick_hz };
+        var viewport: Viewport = fitWorld(0, 0);
+
+        fn fitWorld(w: f32, h: f32) Viewport {
+            if (window_world) return Viewport.window;
+            return Viewport.fit(G.world_w, G.world_h, if (w > 0) w else G.world_w, if (h > 0) h else G.world_h);
+        }
         var pending: [input.max_events]input.Event = undefined;
         var pending_len: usize = 0;
 
@@ -93,12 +104,12 @@ pub fn App(comptime G: type) type {
         }
 
         pub fn frame(dt: f32, w: f32, h: f32) void {
-            viewport = Viewport.fit(G.world_w, G.world_h, w, h);
+            viewport = fitWorld(w, h);
             var in = readInput();
             for (0..clock.advance(dt)) |_| {
                 in.events = pending[0..pending_len];
                 var events: G.Events = .{};
-                G.update(&state, &in, ticker.tick_dt, &events);
+                G.update(&state, &in, clock.step(), &events);
                 G.playSounds(events.slice(), assets);
                 pending_len = 0;
             }

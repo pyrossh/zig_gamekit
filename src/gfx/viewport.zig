@@ -10,6 +10,9 @@ pub const Viewport = struct {
     y: f32,
     s: f32,
 
+    /// The window itself: world units are the canvas's CSS pixels (a game's `world_mode = .window`).
+    pub const window: Viewport = .{ .x = 0, .y = 0, .s = 1 };
+
     pub fn fit(w: f32, h: f32, screen_w: f32, screen_h: f32) Viewport {
         const s = @min(screen_w / w, screen_h / h);
         return .{ .s = s, .x = -(screen_w / s - w) / 2, .y = -(screen_h / s - h) / 2 };
@@ -35,4 +38,9 @@ test "the world is fitted into the screen, centred" {
     try std.testing.expectApproxEqAbs(@as(f32, -300), tall.toWorld(0, 0)[1], 0.01);
     const p = tall.transform().apply(0, 0);
     try std.testing.expectApproxEqAbs(@as(f32, 150), p[1], 0.01);
+}
+
+test "the window viewport is the identity" {
+    try std.testing.expectEqual([2]f32{ 30, 40 }, Viewport.window.toWorld(30, 40));
+    try std.testing.expectEqual([2]f32{ 30, 40 }, Viewport.window.transform().apply(30, 40));
 }
