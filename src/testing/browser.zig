@@ -11,6 +11,7 @@
 //!         try std.testing.expect(try gb.probe(b, 3) > x0);
 //!     }
 //!
+//! `mouseMove`, `wheel` and `rightClick` (and the Browser's `mouseDown`/`mouseUp`) drive the pointer.
 //! `probe(i)` reads your game's `probe`; 1000-1003 are the camera's scale and position and
 //! the frame's draw calls. Chrome is $CHROME, or Google Chrome / Chromium where they usually are.
 const std = @import("std");
@@ -86,6 +87,21 @@ pub fn stat(b: *Browser, name: []const u8) !f64 {
 pub fn toScreen(b: *Browser, x: f64, y: f64) ![2]f64 {
     const s = try probe(b, 1000);
     return .{ (x - try probe(b, 1001)) * s, (y - try probe(b, 1002)) * s };
+}
+
+/// Moves the mouse to (x, y) in CSS pixels (a pointermove on the canvas).
+pub fn mouseMove(b: *Browser, x: f64, y: f64) !void {
+    try b.mouseMove(x, y);
+}
+
+/// Turns the wheel `notches` at (x, y): positive is away from the user, as the game sees it.
+pub fn wheel(b: *Browser, x: f64, y: f64, notches: f64) !void {
+    try b.wheel(x, y, -notches * 100);
+}
+
+/// A right click at (x, y) in CSS pixels.
+pub fn rightClick(b: *Browser, x: f64, y: f64) !void {
+    try b.rightClick(x, y);
 }
 
 /// The colour at CSS pixel (x, y) of the next frame drawn, as r, g, b.

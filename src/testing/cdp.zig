@@ -242,18 +242,58 @@ pub const Browser = struct {
             try b.run("Input.dispatchMouseEvent", .{ .type = t, .x = x, .y = y, .button = "left", .clickCount = 1 });
     }
 
+    pub const MouseButton = enum {
+        left,
+        middle,
+        right,
+
+        /// The bit of `MouseEvent.buttons`.
+        fn mask(self: MouseButton) u32 {
+            return switch (self) {
+                .left => 1,
+                .right => 2,
+                .middle => 4,
+            };
+        }
+    };
+
+    /// Moves the mouse to (x, y) in CSS pixels of the page.
+    pub fn mouseMove(b: *Browser, x: f64, y: f64) !void {
+        try b.run("Input.dispatchMouseEvent", .{ .type = "mouseMoved", .x = x, .y = y });
+    }
+
+    /// Presses `button` at (x, y) and holds it.
+    pub fn mouseDown(b: *Browser, x: f64, y: f64, button: MouseButton) !void {
+        try b.mouseMove(x, y);
+        try b.run("Input.dispatchMouseEvent", .{ .type = "mousePressed", .x = x, .y = y, .button = @tagName(button), .buttons = button.mask(), .clickCount = 1 });
+    }
+
+    /// Lets go of `button` at (x, y).
+    pub fn mouseUp(b: *Browser, x: f64, y: f64, button: MouseButton) !void {
+        try b.run("Input.dispatchMouseEvent", .{ .type = "mouseReleased", .x = x, .y = y, .button = @tagName(button), .buttons = @as(u32, 0), .clickCount = 1 });
+    }
+
+    /// A right click at (x, y).
+    pub fn rightClick(b: *Browser, x: f64, y: f64) !void {
+        try b.mouseDown(x, y, .right);
+        try b.mouseUp(x, y, .right);
+    }
+
+    /// Turns the wheel at (x, y) by `delta_y` CSS pixels (a notch is 100; negative is away from the user).
+    pub fn wheel(b: *Browser, x: f64, y: f64, delta_y: f64) !void {
+        try b.run("Input.dispatchMouseEvent", .{ .type = "mouseWheel", .x = x, .y = y, .deltaX = @as(f64, 0), .deltaY = delta_y });
+    }
+
     /// A key by its KeyboardEvent.code (what the host reads), e.g. "ArrowUp", "KeyZ", "Space".
     fn key(b: *Browser, kind: []const u8, code: []const u8) !void {
         const Key = struct { key: []const u8, vk: u32 };
         var letter: [1]u8 = undefined;
         const k: Key = if (std.mem.eql(u8, code, "Space"))
             .{ .key = " ", .vk = 32 }
-        else if (std.mem.startsWith(u8, code, "Key") and code.len == 4)
-        blk: {
+        else if (std.mem.startsWith(u8, code, "Key") and code.len == 4) blk: {
             letter[0] = std.ascii.toLower(code[3]);
             break :blk .{ .key = &letter, .vk = code[3] };
-        }
-        else if (std.mem.startsWith(u8, code, "Arrow")) blk: {
+        } else if (std.mem.startsWith(u8, code, "Arrow")) blk: {
             const arrows = [_][]const u8{ "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown" };
             for (arrows, 37..) |a, vk| if (std.mem.eql(u8, a, code)) break :blk .{ .key = code, .vk = @intCast(vk) };
             return error.UnknownKey;
