@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d1a; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #hint {
+      position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; pointer-events: none;
+      font: 14px system-ui, -apple-system, sans-serif; color: #c8d6f0; text-shadow: 0 1px 2px #000;
+      transition: opacity 0.6s;
+    }
+    #back { position: fixed; right: 12px; bottom: 10px; font: 13px system-ui, sans-serif; color: #9fb3d9; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hint">Loading…</div>
+  <a id="back" href="./">All games</a>
+  <script src="games.js"></script>
+  <script src="bridge_gen.js"></script>
+  <script src="host.js"></script>
+  <script>
+    const hint = document.getElementById("hint");
+    // In the desktop app (game://) there is no list of games to go back to.
+    if (location.protocol === "game:") document.getElementById("back").remove();
+    const name = new URLSearchParams(location.search).get("game") || Object.keys(GAMES)[0];
+    const game = GAMES[name];
+    if (!game) {
+      hint.textContent = "No game called " + name;
+    } else {
+      document.title = game.title;
+      OrbitHost.start({
+        canvas: document.getElementById("game"),
+        wasm: name + ".wasm",
+        assets: game.assets,
+        onReady() {
+          hint.textContent = game.hint;
+          const fade = () => { hint.style.opacity = "0"; };
+          addEventListener("keydown", fade, { once: true });
+          addEventListener("pointerdown", fade, { once: true });
+          document.body.dataset.ready = "1";
+        },
+      }).catch((err) => {
+        hint.textContent = "Failed to start: " + err.message;
+        console.error(err);
+      });
+    }
+  </script>
+</body>
+</html>

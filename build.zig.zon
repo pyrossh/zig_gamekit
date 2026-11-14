@@ -1,0 +1,16 @@
+.{
+    .name = .zig_gamekit,
+    .version = "0.1.0",
+    .fingerprint = 0xa9cac275ec7a5672, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    // No dependencies: the kit is plain Zig (wasm32-freestanding), the host is plain JS.
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tools",
+        "web",
+        "README.md",
+    },
+}

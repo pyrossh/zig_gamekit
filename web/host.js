@@ -1,0 +1,434 @@
+// The browser host of a game's wasm module: WebGL2, WebAudio, keyboard and pointer.
+//
+// The game batches its sprites, shapes and text in its own memory (src/gfx/renderer.zig)
+// and writes commands into a buffer there; at `flush` the generated decoder (bridge_gen.js,
+// from src/bridge/schema.zig) runs each one on the host object `h` below. A frame is
+// `clear`, `geometry` (where the vertices and indices are) and a few `draw`s, each with up
+// to 8 textures, so the host makes one upload and a handful of GL calls a frame. Only calls
+// that return a value are wasm imports (textureLoad, fontLoad, soundLoad, randomSeed, log).
+// Input goes the other way: before each frame the host writes the held keys and the events
+// since the last frame into the module's input buffer.
+//
+// What it does that a renderer library would otherwise give: multi-texture batching,
+// premultiplied alpha (no dark fringes on filtered edges), MSAA, a canvas sized for the
+// device pixel ratio and kept in step with the window, a mipmapped text atlas, and
+// recovery from a lost WebGL context.
+(function () {
+  "use strict";
+
+  const SLOTS = 8;
+  const VERTEX_BYTES = 24;
+  const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+  const SOUND_EXT = /\.(wav|ogg|mp3)$/i;
+  const FONT = "600 64px system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+  const VS = `#version 300 es
+in vec2 a_pos;
+in vec2 a_uv;
+in vec4 a_col;
+in uint a_slot;
+uniform vec2 u_res;
+out vec2 v_uv;
+out vec4 v_col;
+flat out uint v_slot;
+void main() {
+  v_uv = a_uv;
+  v_col = vec4(a_col.rgb * a_col.a, a_col.a); // premultiplied
+  v_slot = a_slot;
+  gl_Position = vec4(a_pos.x / u_res.x * 2.0 - 1.0, 1.0 - a_pos.y / u_res.y * 2.0, 0.0, 1.0);
+}`;
+
+  // GLSL ES 3.0 indexes a sampler array only by a constant, hence the chain.
+  const FS = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+in vec4 v_col;
+flat in uint v_slot;
+uniform sampler2D u_tex[${SLOTS}];
+out vec4 o_col;
+vec4 texel() {
+${Array.from({ length: SLOTS }, (_, i) => `  ${i ? "else " : ""}if (v_slot == ${i}u) return texture(u_tex[${i}], v_uv);`).join("\n")}
+  return vec4(1.0);
+}
+void main() { o_col = texel() * v_col; }`;
+
+  // --- drawing ------------------------------------------------------------------
+
+  function makeRenderer(canvas) {
+    let gl = null;
+    let prog, uRes, vbo, ibo, vao;
+    const textures = []; // handle -> { source, w, h, smooth, tex }
+    let lost = false;
+    const stats = { draws: 0, frames: 0 };
+
+    function compile(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+      return s;
+    }
+
+    function upload(t) {
+      t.tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, t.source);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (t.smooth) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+    }
+
+    // Everything the GPU holds, made again after a lost context.
+    function setup() {
+      gl = canvas.getContext("webgl2", { antialias: true, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+      if (!gl) throw new Error("WebGL2 is not available");
+      prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("program: " + gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      uRes = gl.getUniformLocation(prog, "u_res");
+      gl.uniform1iv(gl.getUniformLocation(prog, "u_tex"), Array.from({ length: SLOTS }, (_, i) => i));
+
+      vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      vbo = gl.createBuffer();
+      ibo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      const at = (name) => gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(at("a_pos"));
+      gl.vertexAttribPointer(at("a_pos"), 2, gl.FLOAT, false, VERTEX_BYTES, 0);
+      gl.enableVertexAttribArray(at("a_uv"));
+      gl.vertexAttribPointer(at("a_uv"), 2, gl.FLOAT, false, VERTEX_BYTES, 8);
+      gl.enableVertexAttribArray(at("a_col"));
+      gl.vertexAttribPointer(at("a_col"), 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, 16);
+      gl.enableVertexAttribArray(at("a_slot"));
+      gl.vertexAttribIPointer(at("a_slot"), 1, gl.UNSIGNED_BYTE, VERTEX_BYTES, 20);
+
+      gl.enable(gl.BLEND);
+      for (const t of textures) upload(t);
+    }
+
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      lost = true;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      setup();
+      lost = false;
+    });
+    setup();
+
+    function addTexture(source, w, h, smooth) {
+      const t = { source, w, h, smooth };
+      textures.push(t);
+      if (!lost) upload(t);
+      return textures.length - 1;
+    }
+
+    // Handle 0: the 1x1 white texture shapes sample.
+    const white = document.createElement("canvas");
+    white.width = white.height = 1;
+    const wc = white.getContext("2d");
+    wc.fillStyle = "#fff";
+    wc.fillRect(0, 0, 1, 1);
+    addTexture(white, 1, 1, false);
+
+    let memory = null;
+    let cssW = 1, cssH = 1;
+
+    return {
+      stats,
+      attach(mem) {
+        memory = mem;
+      },
+      addTexture,
+      // Sizes the drawing buffer for the canvas's CSS size and the pixel ratio; returns the
+      // CSS size, which is what the game draws in.
+      fit() {
+        const dpr = window.devicePixelRatio || 1;
+        cssW = Math.max(1, canvas.clientWidth);
+        cssH = Math.max(1, canvas.clientHeight);
+        const w = Math.round(cssW * dpr), h = Math.round(cssH * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        return [cssW, cssH];
+      },
+      get lost() {
+        return lost;
+      },
+      clear(c) {
+        if (lost) return;
+        stats.frames++;
+        stats.draws = 0;
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform2f(uRes, cssW, cssH);
+        gl.clearColor((c >>> 24) / 255, ((c >>> 16) & 255) / 255, ((c >>> 8) & 255) / 255, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      },
+      geometry(vptr, vbytes, iptr, ibytes) {
+        if (lost) return;
+        gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(memory.buffer, vptr, vbytes), gl.STREAM_DRAW);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(memory.buffer, iptr, ibytes), gl.STREAM_DRAW);
+      },
+      draw(blend, first, count, slots) {
+        if (lost) return;
+        for (let i = 0; i < SLOTS; i++) {
+          const t = textures[slots[i]] || textures[0];
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, t.tex);
+        }
+        if (blend === 1) gl.blendFunc(gl.ONE, gl.ONE);
+        else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * 2);
+        stats.draws++;
+      },
+      // The pixel at CSS (x, y) of what was just drawn, as [r, g, b] (for tests).
+      pixel(x, y) {
+        const dpr = canvas.width / cssW;
+        const out = new Uint8Array(4);
+        gl.readPixels(Math.round(x * dpr), canvas.height - 1 - Math.round(y * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+        return [out[0], out[1], out[2]];
+      },
+    };
+  }
+
+  // The text atlas: printable ASCII in a grid, drawn once with Canvas2D, white on clear.
+  function makeFontAtlas() {
+    const px = 64, cols = 16, rows = 6;
+    const probe = document.createElement("canvas").getContext("2d");
+    probe.font = FONT;
+    const advance = [];
+    let maxAdv = 0;
+    for (let c = 32; c <= 126; c++) {
+      const w = probe.measureText(String.fromCharCode(c)).width;
+      advance.push(w);
+      maxAdv = Math.max(maxAdv, w);
+    }
+    const cellW = Math.ceil(maxAdv) + 4, cellH = Math.ceil(px * 1.3);
+    const canvas = document.createElement("canvas");
+    canvas.width = cols * cellW;
+    canvas.height = rows * cellH;
+    const ctx = canvas.getContext("2d");
+    ctx.font = FONT;
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "top";
+    for (let c = 32; c <= 126; c++) {
+      const g = c - 32;
+      ctx.fillText(String.fromCharCode(c), (g % cols) * cellW, Math.floor(g / cols) * cellH + px * 0.1);
+    }
+    return { canvas, px, cellW, cellH, cols, advance };
+  }
+
+  // --- sound --------------------------------------------------------------------
+
+  function makeAudio() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buffers = []; // handle -> AudioBuffer
+    const voices = new Map(); // handle -> Set of { src, gain }
+    const stats = { plays: 0 };
+
+    function start(h, vol, loop) {
+      const buffer = buffers[h];
+      if (!buffer) return;
+      stats.plays++;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = loop;
+      const gain = ctx.createGain();
+      gain.gain.value = vol;
+      src.connect(gain).connect(ctx.destination);
+      const v = { src, gain };
+      if (!voices.has(h)) voices.set(h, new Set());
+      voices.get(h).add(v);
+      src.onended = () => voices.get(h).delete(v);
+      src.start();
+    }
+
+    return {
+      stats,
+      async addSound(bytes) {
+        buffers.push(await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+        return buffers.length - 1;
+      },
+      // Browsers start audio suspended until the page gets a gesture.
+      resume() {
+        if (ctx.state !== "running") ctx.resume();
+      },
+      soundPlay: (h, vol) => start(h, vol, false),
+      soundLoop: (h, vol) => start(h, vol, true),
+      soundStop(h) {
+        const set = voices.get(h);
+        if (!set) return;
+        for (const v of set) {
+          v.src.onended = null;
+          try { v.src.stop(); } catch (_) {}
+        }
+        set.clear();
+      },
+      soundSetVolume(h, vol) {
+        for (const v of voices.get(h) || []) v.gain.gain.value = vol;
+      },
+    };
+  }
+
+  // --- input --------------------------------------------------------------------
+
+  // KeyboardEvent.code -> GLFW key number (what the games' Key constants are).
+  function glfwKey(code) {
+    if (code.length === 4 && code.startsWith("Key")) return code.charCodeAt(3);
+    if (code.length === 6 && code.startsWith("Digit")) return code.charCodeAt(5);
+    switch (code) {
+      case "Space": return 32;
+      case "Escape": return 256;
+      case "Enter": case "NumpadEnter": return 257;
+      case "Tab": return 258;
+      case "Backspace": return 259;
+      case "ArrowRight": return 262;
+      case "ArrowLeft": return 263;
+      case "ArrowDown": return 264;
+      case "ArrowUp": return 265;
+      default: return 0;
+    }
+  }
+
+  function makeInput(canvas, onGesture) {
+    const held = new Set();
+    let events = []; // [kind, a, b]: 1 key down, 2 key up (a = key), 3 press (a, b = x, y)
+    const GAME_KEYS = new Set([32, 257, 259, 262, 263, 264, 265]);
+    const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+    const bits = (v) => ((f32[0] = v), u32[0]);
+    addEventListener("keydown", (e) => {
+      onGesture();
+      const k = glfwKey(e.code);
+      if (!k || e.metaKey || e.ctrlKey) return;
+      if (GAME_KEYS.has(k)) e.preventDefault();
+      if (!e.repeat) events.push(1, k, 0);
+      held.add(k);
+    });
+    addEventListener("keyup", (e) => {
+      const k = glfwKey(e.code);
+      if (!k) return;
+      held.delete(k);
+      events.push(2, k, 0);
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      onGesture();
+      const r = canvas.getBoundingClientRect();
+      events.push(3, bits(e.clientX - r.left), bits(e.clientY - r.top));
+    });
+    addEventListener("blur", () => held.clear());
+    return {
+      write(words) {
+        let i = 0;
+        words[i++] = held.size;
+        for (const k of held) words[i++] = k;
+        const n = Math.min(events.length / 3, Math.floor((words.length - i - 1) / 3));
+        words[i++] = n;
+        for (let j = 0; j < n * 3; j++) words[i++] = events[j];
+        events = [];
+      },
+    };
+  }
+
+  // --- the game -----------------------------------------------------------------
+
+  async function start({ canvas, wasm, assets, onReady }) {
+    const r = makeRenderer(canvas);
+    const audio = makeAudio();
+    const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw };
+
+    // Every asset is fetched and decoded before the module starts, so its loads are
+    // synchronous lookups.
+    const handles = new Map();
+    await Promise.all(
+      assets.map(async (path) => {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error("missing asset " + path);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (IMAGE_EXT.test(path)) {
+          const bmp = await createImageBitmap(new Blob([bytes]), { premultiplyAlpha: "none" });
+          handles.set(path, { id: r.addTexture(bmp, bmp.width, bmp.height, false), w: bmp.width, h: bmp.height });
+        } else if (SOUND_EXT.test(path)) {
+          handles.set(path, { id: await audio.addSound(bytes) });
+        }
+      })
+    );
+    const font = makeFontAtlas();
+    const fontId = r.addTexture(font.canvas, font.canvas.width, font.canvas.height, true);
+
+    let memory = null;
+    const utf8 = new TextDecoder();
+    const str = (ptr, len) => utf8.decode(new Uint8Array(memory.buffer, ptr, len));
+    const env = {
+      flush: (ptr, len) => OrbitBridge.decode(h, memory.buffer, ptr, len),
+      textureLoad(ptr, len, sizePtr) {
+        const t = handles.get(str(ptr, len));
+        if (!t || t.w === undefined) return -1;
+        new Uint32Array(memory.buffer, sizePtr, 2).set([t.w, t.h]);
+        return t.id;
+      },
+      fontLoad(infoPtr) {
+        const f = new Float32Array(memory.buffer, infoPtr, 6 + 95);
+        f.set([font.px, font.cellW, font.cellH, font.cols, font.canvas.width, font.canvas.height]);
+        f.set(font.advance, 6);
+        return fontId;
+      },
+      soundLoad(ptr, len) {
+        const s = handles.get(str(ptr, len));
+        return s && s.w === undefined ? s.id : -1;
+      },
+      randomSeed: () => (Math.random() * 2 ** 32) >>> 0,
+      log: (ptr, len) => console.log("[game] " + str(ptr, len)),
+    };
+    const { instance } = await WebAssembly.instantiateStreaming(fetch(wasm), { env });
+    const game = instance.exports;
+    memory = game.memory;
+    r.attach(memory);
+
+    const input = makeInput(canvas, () => audio.resume());
+    game.init();
+    const inputWords = () => new Uint32Array(memory.buffer, game.inputBuffer(), 256);
+
+    // For tests and tools: the game's numbers, the renderer's and the audio's counts, a pixel.
+    const test = {
+      probe: (i) => game.probe(i),
+      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays }),
+      pixelRequests: [],
+      // The colour at CSS (x, y) of the next frame drawn.
+      pixel(x, y) {
+        return new Promise((resolve) => test.pixelRequests.push({ x, y, resolve }));
+      },
+    };
+    globalThis.__game = test;
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min((now - last) / 1000, 0.25);
+      last = now;
+      if (!r.lost) {
+        const [w, hh] = r.fit();
+        input.write(inputWords());
+        game.frame(dt, w, hh);
+        for (const q of test.pixelRequests.splice(0)) q.resolve(r.pixel(q.x, q.y));
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    if (onReady) onReady();
+  }
+
+  globalThis.OrbitHost = { start };
+})();

@@ -1,0 +1,11 @@
+.{
+    .name = .zig_gamekit_examples,
+    .version = "0.1.0",
+    .fingerprint = 0x81d9ae1644ab5647, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // A game elsewhere would use: zig fetch --save git+https://…/zig_gamekit
+        .zig_gamekit = .{ .path = ".." },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "assets", "tests" },
+}
