@@ -13,7 +13,7 @@ need Google Chrome or Chromium; set `CHROME` to its executable if it isn't in th
 ```sh
 mkdir my-games && cd my-games
 zig init --minimal
-zig fetch --save git+https://github.com/pyrossh/zig_gamekit#v0.1.0
+zig fetch --save git+https://github.com/pyrossh/zig_gamekit#v0.1.1
 mkdir src assets tests
 ```
 
