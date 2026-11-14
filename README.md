@@ -13,7 +13,7 @@ need Google Chrome or Chromium; set `CHROME` to its executable if it isn't in th
 ```sh
 mkdir my-games && cd my-games
 zig init --minimal
-zig fetch --save git+https://github.com/pyrossh/zig_gamekit#v0.1.1
+zig fetch --save git+https://github.com/pyrossh/zig_gamekit#v0.2.0
 mkdir src assets tests
 ```
 
@@ -165,12 +165,14 @@ site is embedded in it): copy it anywhere.
 ## What a game declares
 
 `App` (in the package) runs the game: it loads the assets, steps `update` at a fixed
-1/60 s, maps the window to the world and calls `draw` each frame. A game module imports
+1/60 s (or the game's `tick_hz`), maps the window to the world and calls `draw` each frame. A game module imports
 `gamekit` and declares:
 
 | Declaration | What it is |
 |---|---|
 | `title`, `world_w`, `world_h`, `background` | its name, its world's size (fitted to the window, letterboxed) and the clear colour |
+| `tick_hz: u32` (optional, 60) | ticks a second; `update` gets `dt = 1 / tick_hz` |
+| `world_mode = .window` (optional) | world units are the canvas's CSS pixels: no letterbox, `world_w` and `world_h` are not needed, and a game lays out its own UI for any window size (`Screen.w`, `Screen.h`) |
 | `Assets` with `load() Assets` | its textures and sounds, loaded by path (`assets/<file>`) |
 | `State` with `init(gk.Random) State` | everything that changes, as plain data |
 | `Event`, and `Events` with `slice() []const Event` | what a tick reports (`update` pushes, `playSounds` reads) |
@@ -191,16 +193,74 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
   `sprite(texture, source_rect, cx, cy, w, h, rotation, tint)` and `text(s, x, y, size,
   color)`. Set `r.blend = .add` for glows and back to `.normal` after. Drawing is in world
   coordinates; for a HUD in window pixels, set `r.transform = .identity` (the window's
-  size is in `Screen`). Everything is batched: a frame is usually 1–3 draw calls.
+  size is in `Screen`). Everything is batched: a small game's frame is 1–3 draw calls.
+  - `quad(texture, uv, xy, colors)`: one textured quad with a colour at each corner,
+    blended across it (terrain with per-corner light). `uv` and `xy` are `[4][2]f32`, the
+    corners in order round it (top-left, top-right, bottom-right, bottom-left), `uv`
+    normalized 0..1, `xy` in world coordinates, `colors` a `[4]gk.Color` that multiplies
+    the texels. `gk.Texture.none` draws plain colour.
+  - There is no cap on a frame's size: a frame is sent to the GPU in parts of up to 64k
+    vertices (16k quads), so 200,000 quads is about a dozen uploads and draw calls.
 - **Assets:** `gk.Texture.load("assets/sheet.png")` (with `.w`, `.h`) and
   `gk.Sound.load("assets/hit.wav")` with `play(volume)`, `loop(volume)` and `stop()`.
-- **Input** (`gk.Input`): `isHeld(key)`, `pressed(key)` (this tick), `axis(neg_key,
-  pos_key)` (-1, 0 or 1), and `events`, which includes `.pointer_down` with the click or tap
-  in world coordinates. Keys are in `gk.Key` (arrows, space, enter, escape, backspace,
-  some letters); any letter is its uppercase ASCII code (`'Q'`).
+  Files in a game's `assets` list are fetched and decoded before it starts.
+- **Textures from pixels:** `gk.Texture.fromPixels(w: u32, h: u32, rgba: []const u8)
+  gk.Texture` makes a texture from straight (non-premultiplied) RGBA8 pixels, row by row
+  from the top-left, filtered nearest; `gk.Texture.fromPixelsFilter(w, h, rgba, .nearest |
+  .linear)` chooses the filter (linear has no mipmaps). The host premultiplies on upload
+  and copies the pixels at once, so `rgba` can be freed after. Sizes up to 4096
+  (`Texture.max_size`); a bad size or length gives `Texture.none` (id -1). `texture.release()`
+  frees the GPU memory (only for these textures). Their contents do not survive a lost
+  WebGL context.
+- **Files, loaded as the game runs:** `gk.File.fetch(path: []const u8) gk.File` returns a
+  handle at once while the host `fetch`es the URL (relative to the page, so
+  `"assets/data/map.bin"`). Poll `file.state()` (`.loading`, `.ready`, `.failed`) each
+  frame; when ready, `file.bytes() []const u8` is the contents (16-byte aligned; the kit
+  owns the memory, in the wasm's heap, until `file.release()`). A file that is missing or
+  fails is `.failed`. To serve files, list whole directories of `assets_dir` in the game's
+  `asset_dirs`, embedded recursively in the site (and the macOS apps) but never in the
+  wasm, so hundreds of MB are fine:
+
+  ```zig
+  .{ .name = "kam", .title = "KaM", .root = b.path("src/kam.zig"), .asset_dirs = &.{ "sprites", "data" } },
+  ```
+
+  `assets_dir` must be a path in the package (`b.path`). `Game.assets` still lists the
+  images and sounds loaded before the game starts.
+- **Memory:** `gk.allocator: std.mem.Allocator` is for what outlives a frame:
+  `std.heap.wasm_allocator` in the browser (the wasm's linear memory, grown on demand; 4 GB
+  at most) and `std.heap.smp_allocator` in the native tests. Free what you allocate; `File`
+  bytes are the kit's, freed by `release`.
+- **Input** (`gk.Input`), read in `update`:
+  - `isHeld(key)`, `pressed(key)` (this tick), `axis(neg_key, pos_key)` (-1, 0 or 1).
+  - `pointer`: `.x`, `.y` in world coordinates and `.sx`, `.sy` in CSS pixels of the
+    canvas (for UI laid out on screen), as of the last pointer move.
+  - `isButtonHeld(.left | .right | .middle)`.
+  - `shift`, `ctrl`, `alt`: whether the modifier is held.
+  - `events`, since the last tick: `.key_down: u16`, `.key_up: u16`; `.pointer_down` and
+    `.pointer_up` (`[2]f32` in world coordinates, the primary button or a touch, as in
+    0.1); `.mouse_down` and `.mouse_up` (`gk.MouseEvent`: `.x`, `.y`, `.button`, any
+    button, so a left click is both a `pointer_down` and a `mouse_down`); `.wheel: f32` in
+    notches, positive away from the user (a mouse notch is 1, trackpads give fractions);
+    `.text_input: u21`, a typed character as a codepoint (encode with
+    `std.unicode.utf8Encode`), for name fields. Add an `else => {}` to a `switch` over
+    events. The canvas's context menu is suppressed.
+  - Keys (`gk.Key`, GLFW's numbers, by physical key): `space`, `a`..`z` (65..90, the
+    capital's ASCII, whichever the case typed), `num0`..`num9` (48..57), `apostrophe`,
+    `comma`, `minus`, `period`, `slash`, `semicolon`, `equal`, `left_bracket`,
+    `backslash`, `right_bracket`, `grave`, `escape` (256), `enter` (257, also the numpad's),
+    `tab`, `backspace`, `insert`, `delete`, `right`/`left`/`down`/`up` (262..265), `page_up`,
+    `page_down`, `home`, `end`, `caps_lock`, `f1`..`f12` (290..301), `kp0 + n` (320..329),
+    `kp_decimal`, `kp_divide`, `kp_multiply`, `kp_subtract`, `kp_add`, `left_shift`,
+    `left_control`, `left_alt`, `left_super` and their `right_` twins (340..347).
+- **Storage:** `gk.Storage.save(key: []const u8, bytes: []const u8) bool` and
+  `gk.Storage.load(key: []const u8, gpa: std.mem.Allocator) ?[]u8` (free the result).
+  They keep small data (saves, settings) in the browser's localStorage, base64-encoded,
+  apart for each game; the macOS app plays in a WebView, so the same. `save` is false if
+  the browser refuses (off, or about 5 MB full); `load` is null if there is nothing.
 - **Other:** `gk.Color` (`rgb`, `rgba`, `withAlpha`, a few named colours), `gk.Random`
   (seeded, deterministic: `float()`, `next()`), `gk.List(T, capacity)` (a fixed-capacity
-  list with no allocator) and `gk.tick_dt`.
+  list with no allocator) and `gk.tick_dt` (1/60; `update`'s `dt` is `1 / tick_hz`).
 
 ## Browser tests
 
@@ -225,6 +285,9 @@ test "the arrow keys move the square" {
 
 `gamekit_browser` gives `open(name)` and `launch()`, which return a browser to `close`. It
 also has helpers for reading the game:
+- `mouseMove(b, x, y)`, `wheel(b, x, y, notches)` (positive away from the user) and
+  `rightClick(b, x, y)`, which the game sees as a pointer move, a wheel and a right
+  `mouse_down`; the browser also has `mouseDown`/`mouseUp(x, y, .left | .right | .middle)`.
 - `probe(b, i)`, which calls your `probe`. Probes 1000–1003 are the camera's scale, its
   x and y, and the last frame's draw calls.
 - `waitProbe`
@@ -237,6 +300,13 @@ The browser itself can `keyDown`/`keyUp`/`press` (by `KeyboardEvent.code`, e.g.
 `"ArrowUp"`, `"KeyZ"`, `"Space"`), `click(x, y)`, `resize(w, h)`, `eval…` JavaScript,
 `waitFor(expression, ms)` and `sleep(ms)`.
 
+## Upgrading from 0.1
+
+- `Event` has more variants (`pointer_up`, `mouse_down`, `mouse_up`, `wheel`,
+  `text_input`), so a `switch` over `in.events` needs an `else => {}`.
+- Control-key presses now reach the game (only the Meta/Command key is left to the
+  browser), and a held key list may include modifier keys.
+
 ## Several games in one site
 
 `games` takes any number; each gets `play.html?game=<name>`, an entry on `index.html`
@@ -245,7 +315,7 @@ of its page until the first key or click. `width` and `height` set its app windo
 
 ## The examples
 
-`examples/` holds plum's three games, built with the package exactly as another game would
+`examples/` holds plum's three games and Terrain Lab (`File.fetch`, `Texture.fromPixels`, `Renderer.quad`, the wheel, `Storage`, `tick_hz` and `world_mode`), built with the package exactly as another game would
 be (its build.zig.zon depends on `..`):
 
 ```sh
@@ -262,6 +332,7 @@ zig build run-clockwork    # also run-orbit_runner, run-balloon_pop
 | Orbit Runner | Arrows/WASD steer; collect orbs, dodge mines; Enter or R plays again |
 | Balloon Pop | Click or tap balloons; every tenth is a party; Z or Backspace takes a pop back |
 | Clockwork | Click a planet or moon to name it; click a walker to bring it forward; Space pauses |
+| Terrain Lab | Move the mouse to light the terrain; the wheel zooms; S draws 200,000 quads |
 
 The examples' sprites and sounds are plum's (`examples/assets/`). Differences from plum: Orbit Runner's bodies
 are positioned by their centres, so they bounce off all four walls alike. Balloon Pop's
