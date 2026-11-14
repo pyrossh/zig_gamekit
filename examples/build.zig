@@ -1,4 +1,4 @@
-//! Plum's three example games, built with zig_gamekit as any other game would be.
+//! Plum's three example games and a lab for the newer kit parts, built with zig_gamekit as any other game would be.
 //!   zig build                 zig-out/web and, on macOS, zig-out/apps/<Title>.app
 //!   zig build test            the games' tests
 //!   zig build test-browser    the games in headless Chrome
@@ -36,6 +36,14 @@ pub fn build(b: *std.Build) void {
                 .blurb = "An orrery of planets, moons and walkers",
                 .hint = "Click a planet or a moon · click a walker to bring it forward · Space pauses",
                 .assets = &.{"sprites.png"},
+            },
+            .{
+                .name = "terrain_lab",
+                .title = "Terrain Lab",
+                .root = b.path("src/terrain_lab.zig"),
+                .blurb = "Quads lit at every corner, a tile fetched as a file",
+                .hint = "Move the mouse to light the terrain · wheel zooms · S draws 200,000 quads",
+                .asset_dirs = &.{"data"},
             },
         },
     });

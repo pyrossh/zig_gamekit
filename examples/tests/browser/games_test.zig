@@ -19,7 +19,7 @@ fn expectApprox(got: f64, want: f64) !void {
     try testing.expectApproxEqAbs(want, got, 1e-3);
 }
 
-test "the index lists the three games" {
+test "the index lists the games" {
     const b = try gb.launch();
     defer b.close();
     try b.goto(try gb.url("/"));
@@ -28,7 +28,7 @@ test "the index lists the three games" {
         \\[...document.querySelectorAll("a[href^='play.html?game=']")].map((a) => a.firstChild.textContent).join("|")
     );
     defer gpa.free(names);
-    try testing.expectEqualStrings("Orbit Runner|Balloon Pop|Clockwork", names);
+    try testing.expectEqualStrings("Orbit Runner|Balloon Pop|Clockwork|Terrain Lab", names);
 }
 
 test "each game starts, keeps drawing in a few draw calls, with no errors" {
@@ -141,4 +141,63 @@ test "clockwork: clicking a walker brings it to the front" {
     const p = try toScreen(b, try probe(b, 4), try probe(b, 5));
     try b.click(p[0], p[1]);
     try b.waitFor("window.__game.probe(3) >= 0", 5_000);
+}
+
+test "terrain_lab: a fetched file becomes a texture, and quads blend their corners" {
+    const b = try open("terrain_lab");
+    defer b.close();
+    try waitProbe(b, 0, is(1));
+    try expectApprox(try probe(b, 1), 8);
+    // The tile's top-left quarter is half transparent: premultiplied, over black.
+    try expectNear(try pixel(b, 125, 125), .{ 100, 50, 25 });
+    try expectNear(try pixel(b, 175, 175), .{ 200, 100, 50 });
+    // The middle of a quad on its diagonal from red to blue.
+    try expectNear(try pixel(b, 300, 150), .{ 128, 0, 128 });
+    try expectApprox(try probe(b, 9), 1000.0 / 30.0); // tick_hz = 30
+    const draws = try stat(b, "draws");
+    try expect(draws >= 1 and draws <= 4);
+    try expectNoErrors(b);
+}
+
+test "terrain_lab: the pointer, the wheel, the buttons and typing reach the game" {
+    const b = try open("terrain_lab");
+    defer b.close();
+    try gb.mouseMove(b, 300, 200);
+    try waitProbe(b, 3, is(300));
+    try expectApprox(try probe(b, 4), 200);
+    try gb.wheel(b, 300, 200, 2);
+    try b.waitFor("Math.abs(window.__game.probe(2) - 1.21) < 1e-3", 5_000);
+    try gb.wheel(b, 300, 200, -2);
+    try b.waitFor("Math.abs(window.__game.probe(2) - 1) < 1e-3", 5_000);
+    try gb.rightClick(b, 300, 200);
+    try waitProbe(b, 5, is(1));
+    try testing.expectEqual(0, try probe(b, 6));
+    try b.mouseDown(300, 200, .left);
+    try waitProbe(b, 6, is(1));
+    try b.mouseUp(300, 200, .left);
+    try waitProbe(b, 6, is(0));
+    try b.press("KeyA");
+    try waitProbe(b, 7, is(1));
+    try expectNoErrors(b);
+}
+
+test "terrain_lab: storage keeps the visits across a reload" {
+    const b = try open("terrain_lab");
+    defer b.close();
+    try testing.expectEqual(1, try probe(b, 8));
+    try b.goto(try gb.url("/play.html?game=terrain_lab"));
+    try b.waitFor("document.body?.dataset.ready === '1'", 10_000);
+    try testing.expectEqual(2, try probe(b, 8));
+    try expectNoErrors(b);
+}
+
+test "terrain_lab: 200,000 quads in a frame are sent in parts" {
+    const b = try open("terrain_lab");
+    defer b.close();
+    try b.press("KeyS");
+    try waitProbe(b, 10, is(1));
+    const frames = try stat(b, "frames");
+    try b.waitFor("window.__game.stats().draws >= 12", 20_000);
+    try expect(try stat(b, "frames") > frames);
+    try expectNoErrors(b);
 }
