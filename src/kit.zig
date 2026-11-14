@@ -33,6 +33,7 @@ pub const max_events = input.max_events;
 pub const allocator = @import("engine/memory.zig").allocator;
 const file = @import("engine/file.zig");
 pub const File = file.File;
+pub const Storage = @import("engine/storage.zig").Storage;
 pub const Random = @import("engine/random.zig").Random;
 pub const Sound = @import("engine/sound.zig").Sound;
 const ticker = @import("engine/ticker.zig");
@@ -105,6 +106,7 @@ test {
     _ = bridge;
     _ = input;
     _ = file;
+    _ = @import("engine/storage.zig");
     _ = ticker;
     _ = gfx;
     _ = @import("gfx/viewport.zig");

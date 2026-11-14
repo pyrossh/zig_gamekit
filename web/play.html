@@ -35,6 +35,7 @@
       document.title = game.title;
       OrbitHost.start({
         canvas: document.getElementById("game"),
+        name,
         wasm: name + ".wasm",
         assets: game.assets,
         onReady() {

@@ -431,13 +431,26 @@ void main() { o_col = texel() * v_col; }`;
 
   // --- the game -----------------------------------------------------------------
 
-  async function start({ canvas, wasm, assets, onReady }) {
+  async function start({ canvas, wasm, assets, name, onReady }) {
     const r = makeRenderer(canvas);
     const audio = makeAudio();
     const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw };
 
     // Every asset is fetched and decoded before the module starts, so its loads are
     // synchronous lookups.
+    const storagePrefix = "gk:" + (name || "game") + ":";
+    const storageGet = (key) => {
+      try {
+        return localStorage.getItem(storagePrefix + key);
+      } catch (_) {
+        return null;
+      }
+    };
+    const toBase64 = (bytes) => {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
     const handles = new Map();
     await Promise.all(
       assets.map(async (path) => {
@@ -496,6 +509,31 @@ void main() { o_col = texel() * v_col; }`;
             game.fileDone(id, 1);
           })
           .catch(fail);
+      },
+      // Storage: localStorage, base64, under a prefix apart for each game. A save the
+      // browser refuses (storage off or full) returns 0.
+      storageSave(kp, kl, vp, vl) {
+        const value = toBase64(new Uint8Array(memory.buffer, vp, vl));
+        try {
+          localStorage.setItem(storagePrefix + str(kp, kl), value);
+        } catch (_) {
+          return 0;
+        }
+        return 1;
+      },
+      storageSize(kp, kl) {
+        const b64 = storageGet(str(kp, kl));
+        if (b64 === null) return -1;
+        const n = b64.length, pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+        return (n / 4) * 3 - pad;
+      },
+      storageRead(kp, kl, dst) {
+        const b64 = storageGet(str(kp, kl));
+        if (b64 === null) return 0;
+        const bin = atob(b64);
+        const out = new Uint8Array(memory.buffer, dst, bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return 1;
       },
       randomSeed: () => (Math.random() * 2 ** 32) >>> 0,
       log: (ptr, len) => console.log("[game] " + str(ptr, len)),

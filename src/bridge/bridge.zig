@@ -32,6 +32,9 @@ const host = if (is_wasm) struct {
     extern "env" fn fontLoad(info: *FontInfo) i32;
     extern "env" fn soundLoad(ptr: [*]const u8, len: u32) i32;
     extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32) void;
+    extern "env" fn storageSave(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) u32;
+    extern "env" fn storageSize(kptr: [*]const u8, klen: u32) i32;
+    extern "env" fn storageRead(kptr: [*]const u8, klen: u32, dst: [*]u8) u32;
     extern "env" fn randomSeed() u32;
     extern "env" fn log(ptr: [*]const u8, len: u32) void;
 } else struct {
@@ -56,6 +59,28 @@ const host = if (is_wasm) struct {
     }
     /// A fetch that never completes: tests drive `File.hostAlloc` and `hostDone` themselves.
     fn fileFetch(_: u32, _: [*]const u8, _: u32) void {}
+    /// An in-memory store for the tests.
+    var store: std.StringHashMapUnmanaged([]u8) = .empty;
+    fn storageSave(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) u32 {
+        const gpa = std.heap.smp_allocator;
+        const value = gpa.dupe(u8, vptr[0..vlen]) catch return 0;
+        const entry = store.getOrPut(gpa, kptr[0..klen]) catch return 0;
+        if (entry.found_existing) {
+            gpa.free(entry.value_ptr.*);
+        } else {
+            entry.key_ptr.* = gpa.dupe(u8, kptr[0..klen]) catch return 0;
+        }
+        entry.value_ptr.* = value;
+        return 1;
+    }
+    fn storageSize(kptr: [*]const u8, klen: u32) i32 {
+        return if (store.get(kptr[0..klen])) |v| @intCast(v.len) else -1;
+    }
+    fn storageRead(kptr: [*]const u8, klen: u32, dst: [*]u8) u32 {
+        const v = store.get(kptr[0..klen]) orelse return 0;
+        @memcpy(dst[0..v.len], v);
+        return 1;
+    }
     fn randomSeed() u32 {
         return 7;
     }
@@ -157,6 +182,21 @@ pub fn soundLoad(path: []const u8) i32 {
 pub fn fileFetch(id: u32, path: []const u8) void {
     flush();
     host.fileFetch(id, path.ptr, @intCast(path.len));
+}
+
+/// Stores `value` under `key` in the host's persistent storage; false if it refused.
+pub fn storageSave(key: []const u8, value: []const u8) bool {
+    return host.storageSave(key.ptr, @intCast(key.len), value.ptr, @intCast(value.len)) != 0;
+}
+
+/// The size of the value stored under `key`, -1 if there is none.
+pub fn storageSize(key: []const u8) i32 {
+    return host.storageSize(key.ptr, @intCast(key.len));
+}
+
+/// Copies the value under `key` into `dst` (`storageSize` long); false if it is gone.
+pub fn storageRead(key: []const u8, dst: []u8) bool {
+    return host.storageRead(key.ptr, @intCast(key.len), dst.ptr) != 0;
 }
 
 /// A seed from the host's randomness, for the game's `Random`.
