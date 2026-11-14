@@ -23,6 +23,9 @@ const input = @import("engine/input.zig");
 pub const Key = input.Key;
 pub const Event = input.Event;
 pub const Input = input.Input;
+pub const Button = input.Button;
+pub const Pointer = input.Pointer;
+pub const MouseEvent = input.MouseEvent;
 pub const max_events = input.max_events;
 /// Where a game allocates what outlives a frame (a file's decoded contents, pixels for
 /// `Texture.fromPixels`): `std.heap.wasm_allocator` in the browser (the module's linear
@@ -98,6 +101,7 @@ pub fn List(comptime T: type, comptime capacity: usize) type {
 }
 
 test {
+    comptime std.debug.assert(bridge.input_words == input.buffer_words);
     _ = bridge;
     _ = input;
     _ = file;

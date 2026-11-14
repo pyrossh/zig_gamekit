@@ -205,7 +205,7 @@ pub fn update(s: *State, in: *const kit.Input, dt: f32, events: *Events) void {
         .key_down => |k| if ((k == Key.z or k == Key.backspace) and s.undo.len > 0) {
             s.field = s.undo.orderedRemove(s.undo.len - 1);
         },
-        .key_up => {},
+        else => {},
     };
 
     const f = &s.field;

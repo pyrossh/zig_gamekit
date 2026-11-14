@@ -6,8 +6,8 @@
 // `clear`, `geometry` (where the vertices and indices are) and a few `draw`s, each with up
 // to 8 textures, so the host makes one upload and a handful of GL calls a frame. Only calls
 // that return a value are wasm imports (textureLoad, fontLoad, soundLoad, randomSeed, log).
-// Input goes the other way: before each frame the host writes the held keys and the events
-// since the last frame into the module's input buffer.
+// Input goes the other way: before each frame the host writes the pointer, the held keys
+// and buttons, and the events since the last frame into the module's input buffer.
 //
 // What it does that a renderer library would otherwise give: multi-texture batching,
 // premultiplied alpha (no dark fringes on filtered edges), MSAA, a canvas sized for the
@@ -312,58 +312,119 @@ void main() { o_col = texel() * v_col; }`;
   // --- input --------------------------------------------------------------------
 
   // KeyboardEvent.code -> GLFW key number (what the games' Key constants are).
+  const NAMED_KEYS = {
+    Space: 32, Quote: 39, Comma: 44, Minus: 45, Period: 46, Slash: 47, Semicolon: 59, Equal: 61,
+    BracketLeft: 91, Backslash: 92, BracketRight: 93, Backquote: 96,
+    Escape: 256, Enter: 257, NumpadEnter: 257, Tab: 258, Backspace: 259, Insert: 260, Delete: 261,
+    ArrowRight: 262, ArrowLeft: 263, ArrowDown: 264, ArrowUp: 265,
+    PageUp: 266, PageDown: 267, Home: 268, End: 269, CapsLock: 280,
+    NumpadDecimal: 330, NumpadDivide: 331, NumpadMultiply: 332, NumpadSubtract: 333, NumpadAdd: 334,
+    ShiftLeft: 340, ControlLeft: 341, AltLeft: 342, MetaLeft: 343,
+    ShiftRight: 344, ControlRight: 345, AltRight: 346, MetaRight: 347,
+  };
+
   function glfwKey(code) {
     if (code.length === 4 && code.startsWith("Key")) return code.charCodeAt(3);
     if (code.length === 6 && code.startsWith("Digit")) return code.charCodeAt(5);
-    switch (code) {
-      case "Space": return 32;
-      case "Escape": return 256;
-      case "Enter": case "NumpadEnter": return 257;
-      case "Tab": return 258;
-      case "Backspace": return 259;
-      case "ArrowRight": return 262;
-      case "ArrowLeft": return 263;
-      case "ArrowDown": return 264;
-      case "ArrowUp": return 265;
-      default: return 0;
-    }
+    if (code.length === 7 && code.startsWith("Numpad") && code[6] >= "0" && code[6] <= "9") return 320 + (code.charCodeAt(6) - 48);
+    const f = /^F(\d+)$/.exec(code);
+    if (f && +f[1] >= 1 && +f[1] <= 12) return 289 + +f[1];
+    return NAMED_KEYS[code] || 0;
   }
 
+  // Keys the page must not act on while a game is playing (scrolling, tabbing away, help).
+  const GAME_KEYS = new Set([32, 258, 257, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 290, 291, 292, 293, 295, 296, 297, 298, 299]);
+  const EV_KEY_DOWN = 1, EV_KEY_UP = 2, EV_POINTER_DOWN = 3, EV_POINTER_UP = 4, EV_WHEEL = 5, EV_TEXT = 6;
+
+  // The input buffer's words (see engine/input.zig `decode`): the pointer, the buttons and
+  // modifiers held, the held keys, and the events (kind, a, b, c) since the last frame.
   function makeInput(canvas, onGesture) {
     const held = new Set();
-    let events = []; // [kind, a, b]: 1 key down, 2 key up (a = key), 3 press (a, b = x, y)
-    const GAME_KEYS = new Set([32, 257, 259, 262, 263, 264, 265]);
+    let events = [];
+    let px = 0, py = 0, buttons = 0, mods = 0;
     const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
     const bits = (v) => ((f32[0] = v), u32[0]);
+    const track = (e) => {
+      mods = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
+    };
+    const place = (e) => {
+      const r = canvas.getBoundingClientRect();
+      px = e.clientX - r.left;
+      py = e.clientY - r.top;
+    };
+    // PointerEvent.button (0 main, 1 middle, 2 secondary) -> the kit's Button (left, right, middle).
+    const BUTTON = [0, 2, 1];
     addEventListener("keydown", (e) => {
       onGesture();
+      track(e);
+      if (e.metaKey) return;
       const k = glfwKey(e.code);
-      if (!k || e.metaKey || e.ctrlKey) return;
-      if (GAME_KEYS.has(k)) e.preventDefault();
-      if (!e.repeat) events.push(1, k, 0);
-      held.add(k);
+      if (k) {
+        if (GAME_KEYS.has(k)) e.preventDefault();
+        if (!e.repeat) events.push(EV_KEY_DOWN, k, 0, 0);
+        held.add(k);
+      }
+      // Typed characters: one codepoint, not a shortcut (AltGr arrives as ctrl+alt).
+      if ([...e.key].length === 1 && (!e.ctrlKey || e.altKey)) events.push(EV_TEXT, e.key.codePointAt(0), 0, 0);
     });
     addEventListener("keyup", (e) => {
+      track(e);
       const k = glfwKey(e.code);
       if (!k) return;
       held.delete(k);
-      events.push(2, k, 0);
+      events.push(EV_KEY_UP, k, 0, 0);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      track(e);
+      place(e);
+      buttons = e.buttons & 7;
     });
     canvas.addEventListener("pointerdown", (e) => {
       onGesture();
-      const r = canvas.getBoundingClientRect();
-      events.push(3, bits(e.clientX - r.left), bits(e.clientY - r.top));
+      track(e);
+      place(e);
+      buttons = e.buttons & 7;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      if (e.button <= 2) events.push(EV_POINTER_DOWN, bits(px), bits(py), BUTTON[e.button]);
     });
-    addEventListener("blur", () => held.clear());
+    canvas.addEventListener("pointerup", (e) => {
+      track(e);
+      place(e);
+      buttons = e.buttons & 7;
+      if (e.button <= 2) events.push(EV_POINTER_UP, bits(px), bits(py), BUTTON[e.button]);
+    });
+    canvas.addEventListener("pointercancel", () => {
+      buttons = 0;
+    });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      track(e);
+      place(e);
+      // Notches, positive away from the user: a mouse notch is 100 px (or 3 lines).
+      const notches = e.deltaMode === 1 ? -e.deltaY / 3 : e.deltaMode === 2 ? -e.deltaY : -e.deltaY / 100;
+      events.push(EV_WHEEL, bits(notches), 0, 0);
+    }, { passive: false });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    addEventListener("blur", () => {
+      held.clear();
+      buttons = 0;
+      mods = 0;
+    });
     return {
       write(words) {
-        let i = 0;
-        words[i++] = held.size;
-        for (const k of held) words[i++] = k;
-        const n = Math.min(events.length / 3, Math.floor((words.length - i - 1) / 3));
-        words[i++] = n;
-        for (let j = 0; j < n * 3; j++) words[i++] = events[j];
-        events = [];
+        const HEADER = 6, maxHeld = 32;
+        let i = HEADER;
+        const keys = [...held].slice(0, maxHeld);
+        for (const k of keys) words[i++] = k;
+        const n = Math.min(events.length / 4, Math.floor((words.length - i) / 4));
+        for (let j = 0; j < n * 4; j++) words[i++] = events[j];
+        words[0] = bits(px);
+        words[1] = bits(py);
+        words[2] = buttons;
+        words[3] = mods;
+        words[4] = keys.length;
+        words[5] = n;
+        events = events.slice(n * 4); // what did not fit waits for the next frame
       },
     };
   }
@@ -446,7 +507,7 @@ void main() { o_col = texel() * v_col; }`;
 
     const input = makeInput(canvas, () => audio.resume());
     game.init();
-    const inputWords = () => new Uint32Array(memory.buffer, game.inputBuffer(), 256);
+    const inputWords = () => new Uint32Array(memory.buffer, game.inputBuffer(), game.inputWords());
 
     // For tests and tools: the game's numbers, the renderer's and the audio's counts, a pixel.
     const test = {

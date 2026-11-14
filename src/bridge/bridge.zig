@@ -171,11 +171,9 @@ pub fn log(msg: []const u8) void {
 
 // --- input ----------------------------------------------------------------------------
 
-/// The buffer the host writes a frame's input into before it calls `frame`, as u32 words:
-///   [held count, held keys..., event count, events...]
-/// an event being `kind << 16 | key` (kind 1 key down, 2 key up), keys numbered as GLFW's
-/// (std/game Key in plum: letters are ASCII, Enter 257, arrows 262..265).
-pub const input_words = 256;
+/// The buffer the host writes a frame's input into before it calls `frame`, as u32 words
+/// (the layout is `decode` of engine/input.zig). `input_words` is its length.
+pub const input_words = 6 + 32 + 4 * 128;
 pub var input_buf: [input_words]u32 = @splat(0);
 
 test "a command is its opcode then its args, each 4 bytes" {

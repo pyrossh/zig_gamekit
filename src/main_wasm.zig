@@ -1,7 +1,7 @@
 //! The wasm module's exports, which the browser host (web/host.js) calls. Built once per
 //! game: the build gives each one its `game` module (src/games/*.zig).
 //!   init()                    load the assets and the font, start the game
-//!   inputBuffer() -> ptr      where the host writes each frame's input
+//!   inputBuffer() -> ptr      where the host writes each frame's input (inputWords() u32s)
 //!   frame(dt, w, h)           run the frame's ticks and draw it for a w x h (CSS px) canvas
 //!   probe(i) -> f64           a number for the browser tests
 //!   fileAlloc(id, len) -> ptr, fileDone(id, ok)   a fetched file arriving (kit.File)
@@ -17,6 +17,10 @@ export fn init() void {
 
 export fn inputBuffer() [*]u32 {
     return A.inputBuffer();
+}
+
+export fn inputWords() u32 {
+    return kit.bridge.input_words;
 }
 
 export fn frame(dt: f32, w: f32, h: f32) void {

@@ -215,7 +215,7 @@ pub fn update(s: *State, in: *const kit.Input, dt: f32, _: *Events) void {
             s.paused = !s.paused;
         },
         .pointer_down => |p| s.pick(p[0], p[1]),
-        .key_up => {},
+        else => {},
     };
     if (s.paused) return;
     s.clock += dt;
