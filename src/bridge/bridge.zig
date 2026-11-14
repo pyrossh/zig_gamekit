@@ -28,6 +28,7 @@ pub const FontInfo = extern struct {
 const host = if (is_wasm) struct {
     extern "env" fn flush(ptr: [*]const u8, len: u32) void;
     extern "env" fn textureLoad(ptr: [*]const u8, len: u32, size: *[2]u32) i32;
+    extern "env" fn textureFromPixels(ptr: [*]const u8, w: u32, h: u32, linear: u32) i32;
     extern "env" fn fontLoad(info: *FontInfo) i32;
     extern "env" fn soundLoad(ptr: [*]const u8, len: u32) i32;
     extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32) void;
@@ -38,6 +39,12 @@ const host = if (is_wasm) struct {
     fn textureLoad(_: [*]const u8, _: u32, size: *[2]u32) i32 {
         size.* = .{ 64, 48 };
         return -1;
+    }
+    var pixel_textures: i32 = 0;
+    /// Handles from 1 up, as the host's: nothing is kept.
+    fn textureFromPixels(_: [*]const u8, _: u32, _: u32, _: u32) i32 {
+        pixel_textures += 1;
+        return pixel_textures;
     }
     /// A stand-in font for the tests: 10 px cells, every glyph 6 px wide at 10 px.
     fn fontLoad(info: *FontInfo) i32 {
@@ -125,6 +132,13 @@ pub fn cmd(comptime name: []const u8, args: anytype) void {
 pub fn textureLoad(path: []const u8, size: *[2]u32) i32 {
     flush();
     return host.textureLoad(path.ptr, @intCast(path.len), size);
+}
+
+/// A texture handle for `w` by `h` straight-alpha RGBA8 pixels at `rgba` (copied to the GPU
+/// before this returns); `linear` filters smoothly, else nearest. -1 if the host cannot.
+pub fn textureFromPixels(rgba: []const u8, w: u32, h: u32, linear: bool) i32 {
+    flush();
+    return host.textureFromPixels(rgba.ptr, w, h, @intFromBool(linear));
 }
 
 /// The host's text atlas: its texture handle, and its layout in `info`.

@@ -49,6 +49,8 @@ pub const commands = [_]Command{
         .params = &.{ p("blend", .u32), p("first", .u32), p("count", .u32), p("t0", .i32), p("t1", .i32), p("t2", .i32), p("t3", .i32), p("t4", .i32), p("t5", .i32), p("t6", .i32), p("t7", .i32) },
         .js = "h.draw(blend, first, count, [t0, t1, t2, t3, t4, t5, t6, t7]);",
     },
+    // Frees a texture made by textureFromPixels (its handle may be reused).
+    .{ .name = "textureRelease", .params = &.{p("t", .i32)}, .js = "h.textureRelease(t);" },
     // Sound. Volume is 0..1.
     .{ .name = "soundPlay", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundPlay(s, vol);" },
     .{ .name = "soundLoop", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundLoop(s, vol);" },

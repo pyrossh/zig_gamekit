@@ -56,6 +56,34 @@ pub const Texture = struct {
         const id = bridge.textureLoad(path, &size);
         return .{ .id = id, .w = @floatFromInt(@max(size[0], 1)), .h = @floatFromInt(@max(size[1], 1)) };
     }
+
+    /// The largest `fromPixels` size on either side.
+    pub const max_size = 4096;
+
+    /// A texture of `w` by `h` straight (non-premultiplied) RGBA8 pixels, row by row from the
+    /// top-left, filtered nearest. The pixels are copied to the GPU at once, so `rgba` can be
+    /// freed or reused after. `none` if the size is 0, over `max_size`, or `rgba` is not
+    /// exactly `w * h * 4` bytes.
+    pub fn fromPixels(w: u32, h: u32, rgba: []const u8) Texture {
+        return fromPixelsFilter(w, h, rgba, .nearest);
+    }
+
+    pub const Filter = enum { nearest, linear };
+
+    /// `fromPixels` with the filter chosen (linear has no mipmaps).
+    pub fn fromPixelsFilter(w: u32, h: u32, rgba: []const u8, filter: Filter) Texture {
+        if (w == 0 or h == 0 or w > max_size or h > max_size) return none;
+        if (rgba.len != @as(usize, w) * h * 4) return none;
+        const id = bridge.textureFromPixels(rgba, w, h, filter == .linear);
+        if (id < 0) return none;
+        return .{ .id = id, .w = @floatFromInt(w), .h = @floatFromInt(h) };
+    }
+
+    /// Frees the texture's GPU memory; the handle is dead afterwards. Only for textures
+    /// made by `fromPixels`.
+    pub fn release(self: Texture) void {
+        if (self.id > 0) bridge.cmd("textureRelease", .{self.id});
+    }
 };
 
 /// A region of a texture, in its pixels.
@@ -328,6 +356,21 @@ test "draws of the same blend share a batch across textures; a blend change star
     try testing.expectEqual(Blend.add, r.batches[1].blend);
     r.end();
     try testing.expectEqual(@as(usize, 2), r.draws);
+}
+
+test "a texture from pixels checks its size and carries it" {
+    bridge.flush();
+    var px: [2 * 3 * 4]u8 = @splat(255);
+    const t = Texture.fromPixels(2, 3, &px);
+    try testing.expect(t.id > 0);
+    try testing.expectEqual(@as(f32, 2), t.w);
+    try testing.expectEqual(@as(f32, 3), t.h);
+    try testing.expectEqual(@as(i32, -1), Texture.fromPixels(2, 2, &px).id); // too few bytes
+    try testing.expectEqual(@as(i32, -1), Texture.fromPixelsFilter(0, 3, &px, .linear).id);
+    try testing.expectEqual(@as(i32, -1), Texture.fromPixels(Texture.max_size + 1, 1, &px).id);
+    t.release();
+    try testing.expectEqual(@as(usize, 8), bridge.pending().len); // opcode and handle
+    bridge.flush();
 }
 
 test "a batch takes up to max_batch_textures textures, then another starts" {

@@ -69,11 +69,16 @@ void main() { o_col = texel() * v_col; }`;
       return s;
     }
 
-    function upload(t) {
+    function upload(t, pixels) {
       t.tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, t.source);
+      if (t.raw) {
+        // Pixels from the game: not kept, so after a lost context such a texture is blank.
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, t.w, t.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels || null);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, t.source);
+      }
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       if (t.smooth) {
@@ -81,8 +86,9 @@ void main() { o_col = texel() * v_col; }`;
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       } else {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        const f = t.linear ? gl.LINEAR : gl.NEAREST;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
       }
     }
 
@@ -116,7 +122,7 @@ void main() { o_col = texel() * v_col; }`;
       gl.vertexAttribIPointer(at("a_slot"), 1, gl.UNSIGNED_BYTE, VERTEX_BYTES, 20);
 
       gl.enable(gl.BLEND);
-      for (const t of textures) upload(t);
+      for (const t of textures) if (t) upload(t);
     }
 
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -129,11 +135,22 @@ void main() { o_col = texel() * v_col; }`;
     });
     setup();
 
+    const freeHandles = [];
+    function register(t, pixels) {
+      const id = freeHandles.length ? freeHandles.pop() : textures.length;
+      textures[id] = t;
+      if (!lost) upload(t, pixels);
+      return id;
+    }
+
     function addTexture(source, w, h, smooth) {
-      const t = { source, w, h, smooth };
-      textures.push(t);
-      if (!lost) upload(t);
-      return textures.length - 1;
+      return register({ source, w, h, smooth }, null);
+    }
+
+    // A texture from straight RGBA8 pixels (a view of the game's memory, copied by the upload).
+    function addPixels(pixels, w, h, linear) {
+      const t = { raw: true, w, h, smooth: false, linear };
+      return register(t, pixels);
     }
 
     // Handle 0: the 1x1 white texture shapes sample.
@@ -153,6 +170,14 @@ void main() { o_col = texel() * v_col; }`;
         memory = mem;
       },
       addTexture,
+      addPixels,
+      textureRelease(id) {
+        const t = textures[id];
+        if (id <= 0 || !t) return;
+        if (!lost && t.tex) gl.deleteTexture(t.tex);
+        textures[id] = null;
+        freeHandles.push(id);
+      },
       // Sizes the drawing buffer for the canvas's CSS size and the pixel ratio; returns the
       // CSS size, which is what the game draws in.
       fit() {
@@ -379,6 +404,10 @@ void main() { o_col = texel() * v_col; }`;
         if (!t || t.w === undefined) return -1;
         new Uint32Array(memory.buffer, sizePtr, 2).set([t.w, t.h]);
         return t.id;
+      },
+      textureFromPixels(ptr, w, hh, linear) {
+        if (w === 0 || hh === 0 || w > 4096 || hh > 4096) return -1;
+        return r.addPixels(new Uint8Array(memory.buffer, ptr, w * hh * 4), w, hh, linear !== 0);
       },
       fontLoad(infoPtr) {
         const f = new Float32Array(memory.buffer, infoPtr, 6 + 95);
