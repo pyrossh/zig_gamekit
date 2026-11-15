@@ -263,10 +263,14 @@ void main() { o_col = texel() * v_col; }`;
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const buffers = []; // handle -> AudioBuffer
     const voices = new Map(); // handle -> Set of { src, gain }
-    const stats = { plays: 0 };
+    const stats = { plays: 0, decoded: 0 };
+    // Sound.fromBytes handles still decoding that were asked to play: handle -> { vol, loop, at }.
+    const waiting = new Map();
+    const LATE_MS = 1500;
 
     function start(h, vol, loop) {
       const buffer = buffers[h];
+      if (buffer === null) waiting.set(h, { vol, loop, at: performance.now() });
       if (!buffer) return;
       stats.plays++;
       const src = ctx.createBufferSource();
@@ -282,11 +286,44 @@ void main() { o_col = texel() * v_col; }`;
       src.start();
     }
 
+    function stop(h) {
+      waiting.delete(h);
+      const set = voices.get(h);
+      if (!set) return;
+      for (const v of set) {
+        v.src.onended = null;
+        try { v.src.stop(); } catch (_) {}
+      }
+      set.clear();
+    }
+
     return {
       stats,
       async addSound(bytes) {
         buffers.push(await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
         return buffers.length - 1;
+      },
+      // Sound.fromBytes: the handle is taken at once and is silent until the bytes decode.
+      addSoundFromBytes(bytes) {
+        const h = buffers.length;
+        buffers.push(null);
+        ctx.decodeAudioData(bytes.buffer).then(
+          (b) => {
+            // Released while decoding: the slot stays empty.
+            if (buffers[h] !== null) return;
+            buffers[h] = b;
+            stats.decoded++;
+            const w = waiting.get(h);
+            waiting.delete(h);
+            if (w && (w.loop || performance.now() - w.at < LATE_MS)) start(h, w.vol, w.loop);
+          },
+          () => { buffers[h] = undefined; waiting.delete(h); }
+        );
+        return h;
+      },
+      soundRelease(h) {
+        stop(h);
+        buffers[h] = undefined;
       },
       // Browsers start audio suspended until the page gets a gesture.
       resume() {
@@ -294,19 +331,24 @@ void main() { o_col = texel() * v_col; }`;
       },
       soundPlay: (h, vol) => start(h, vol, false),
       soundLoop: (h, vol) => start(h, vol, true),
-      soundStop(h) {
-        const set = voices.get(h);
-        if (!set) return;
-        for (const v of set) {
-          v.src.onended = null;
-          try { v.src.stop(); } catch (_) {}
-        }
-        set.clear();
-      },
+      soundStop: stop,
       soundSetVolume(h, vol) {
         for (const v of voices.get(h) || []) v.gain.gain.value = vol;
       },
     };
+  }
+
+  // --- page ---------------------------------------------------------------------
+
+  // The whole page full screen, or back. A browser without the API (or a desktop WebView that
+  // refuses it) leaves the page as it is.
+  function toggleFullscreen() {
+    const d = document;
+    if (d.fullscreenElement) {
+      d.exitFullscreen?.().catch(() => {});
+    } else {
+      d.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+    }
   }
 
   // --- input --------------------------------------------------------------------
@@ -434,7 +476,7 @@ void main() { o_col = texel() * v_col; }`;
   async function start({ canvas, wasm, assets, name, onReady }) {
     const r = makeRenderer(canvas);
     const audio = makeAudio();
-    const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw };
+    const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw, toggleFullscreen };
 
     // Every asset is fetched and decoded before the module starts, so its loads are
     // synchronous lookups.
@@ -493,6 +535,8 @@ void main() { o_col = texel() * v_col; }`;
         const s = handles.get(str(ptr, len));
         return s && s.w === undefined ? s.id : -1;
       },
+      // A copy of the bytes: decodeAudioData detaches the buffer it is given.
+      soundFromBytes: (ptr, len) => audio.addSoundFromBytes(new Uint8Array(memory.buffer, ptr, len).slice()),
       // File.fetch: the bytes go straight into memory the game allocated for them.
       fileFetch(id, ptr, len) {
         const path = str(ptr, len);
@@ -550,7 +594,7 @@ void main() { o_col = texel() * v_col; }`;
     // For tests and tools: the game's numbers, the renderer's and the audio's counts, a pixel.
     const test = {
       probe: (i) => game.probe(i),
-      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays }),
+      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays, soundsDecoded: audio.stats.decoded }),
       pixelRequests: [],
       // The colour at CSS (x, y) of the next frame drawn.
       pixel(x, y) {

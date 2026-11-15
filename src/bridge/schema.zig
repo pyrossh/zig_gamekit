@@ -56,6 +56,11 @@ pub const commands = [_]Command{
     .{ .name = "soundLoop", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundLoop(s, vol);" },
     .{ .name = "soundStop", .params = &.{p("s", .i32)}, .js = "h.soundStop(s);" },
     .{ .name = "soundSetVolume", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundSetVolume(s, vol);" },
+    // Stops a sound made by soundFromBytes and frees its decoded audio (the handle is dead).
+    .{ .name = "soundRelease", .params = &.{p("s", .i32)}, .js = "h.soundRelease(s);" },
+    // Page. The game fills the whole screen, or leaves full screen (the browser's Fullscreen
+    // API; it needs a recent click, which a button the player pressed is).
+    .{ .name = "toggleFullscreen", .params = &.{}, .js = "h.toggleFullscreen();" },
 };
 
 /// The opcode of a command, by name; a compile error for a name the schema lacks.

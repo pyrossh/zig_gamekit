@@ -31,6 +31,7 @@ const host = if (is_wasm) struct {
     extern "env" fn textureFromPixels(ptr: [*]const u8, w: u32, h: u32, linear: u32) i32;
     extern "env" fn fontLoad(info: *FontInfo) i32;
     extern "env" fn soundLoad(ptr: [*]const u8, len: u32) i32;
+    extern "env" fn soundFromBytes(ptr: [*]const u8, len: u32) i32;
     extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32) void;
     extern "env" fn storageSave(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) u32;
     extern "env" fn storageSize(kptr: [*]const u8, klen: u32) i32;
@@ -56,6 +57,12 @@ const host = if (is_wasm) struct {
     }
     fn soundLoad(_: [*]const u8, _: u32) i32 {
         return -1;
+    }
+    var byte_sounds: i32 = 0;
+    /// Handles from 0 up, as the host's: nothing is kept.
+    fn soundFromBytes(_: [*]const u8, _: u32) i32 {
+        byte_sounds += 1;
+        return byte_sounds - 1;
     }
     /// A fetch that never completes: tests drive `File.hostAlloc` and `hostDone` themselves.
     fn fileFetch(_: u32, _: [*]const u8, _: u32) void {}
@@ -176,6 +183,13 @@ pub fn fontLoad(info: *FontInfo) i32 {
 pub fn soundLoad(path: []const u8) i32 {
     flush();
     return host.soundLoad(path.ptr, @intCast(path.len));
+}
+
+/// A sound handle for the WAV, OGG or MP3 file in `bytes`, which the host copies and decodes
+/// in the background (silent until then); -1 if it cannot.
+pub fn soundFromBytes(bytes: []const u8) i32 {
+    flush();
+    return host.soundFromBytes(bytes.ptr, @intCast(bytes.len));
 }
 
 /// Asks the host to `fetch` `path` (relative to the page) for file `id` (engine/file.zig).

@@ -46,6 +46,12 @@ pub const Rect = gfx.Rect;
 pub const Font = gfx.Font;
 pub const Transform = gfx.Transform;
 pub const Viewport = @import("gfx/viewport.zig").Viewport;
+
+/// Puts the page in full screen, or takes it out. Call it from the frame that handled the
+/// player's click: browsers only allow full screen shortly after a gesture.
+pub fn toggleFullscreen() void {
+    bridge.cmd("toggleFullscreen", .{});
+}
 const app = @import("app.zig");
 pub const App = app.App;
 pub const Screen = app.Screen;
@@ -106,6 +112,7 @@ test {
     _ = bridge;
     _ = input;
     _ = file;
+    _ = @import("engine/sound.zig");
     _ = @import("engine/storage.zig");
     _ = ticker;
     _ = gfx;

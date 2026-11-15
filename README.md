@@ -204,6 +204,11 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
 - **Assets:** `gk.Texture.load("assets/sheet.png")` (with `.w`, `.h`) and
   `gk.Sound.load("assets/hit.wav")` with `play(volume)`, `loop(volume)` and `stop()`.
   Files in a game's `assets` list are fetched and decoded before it starts.
+- **Sounds from bytes:** `gk.Sound.fromBytes(bytes)` makes a sound from a WAV, OGG or MP3
+  file the game holds (fetched with `gk.File`, or cut out of an archive). It decodes in
+  the background: a `loop` asked for meanwhile starts when it is ready, a `play` too
+  unless it would be over 1.5 s late. `setVolume(volume)` changes its playing voices and
+  `release()` frees the decoded audio (music is about 10 MB a minute).
 - **Textures from pixels:** `gk.Texture.fromPixels(w: u32, h: u32, rgba: []const u8)
   gk.Texture` makes a texture from straight (non-premultiplied) RGBA8 pixels, row by row
   from the top-left, filtered nearest; `gk.Texture.fromPixelsFilter(w, h, rgba, .nearest |
