@@ -257,7 +257,11 @@ const Site = struct {
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch @panic("OOM");
         defer walker.deinit();
+        // The configure phase is cached: a file added to or removed from any directory of
+        // the walk must run it again.
+        b.dependOnDirectoryMetadata(root.path(b, sub));
         while (walker.next(io) catch |err| std.debug.panic("asset_dirs: cannot walk {s}: {t}", .{ sub, err })) |entry| {
+            if (entry.kind == .directory) b.dependOnDirectoryMetadata(root.path(b, b.pathJoin(&.{ sub, entry.path })));
             if (entry.kind != .file) continue;
             const rel = b.pathJoin(&.{ sub, entry.path });
             s.add(root.path(b, rel), b.fmt("assets/{s}", .{rel}));
