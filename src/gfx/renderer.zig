@@ -199,7 +199,7 @@ pub const Renderer = struct {
         });
         for (self.batches[0..self.batch_len]) |b| {
             const t = b.textures;
-            bridge.cmd("draw", .{ @intFromEnum(b.blend), b.first, b.count, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7] });
+            bridge.cmd("draw", .{ @backingInt(b.blend), b.first, b.count, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7] });
         }
         self.draws += self.batch_len;
         // The host reads the buffers at the flush, so they must not change before it.
