@@ -20,7 +20,7 @@ const std = @import("std");
 const LazyPath = std.Build.LazyPath;
 
 pub const Game = struct {
-    /// The game's id: its wasm (<name>.wasm), its page (play.html?game=<name>), its app and
+    /// The game's id: its wasm (<name>.wasm), its page (play.html?game=<name>, or index.html when it is the only game), its app and
     /// its `run-<name>` step.
     name: []const u8,
     title: []const u8,
@@ -66,7 +66,8 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Builds `options.games` into a site and apps, and adds the steps:
-///   install       zig-out/web (index.html, play.html?game=…, the wasm, the assets) and,
+///   install       zig-out/web (index.html, play.html?game=… (with one game, index.html is the
+///                 game's page and there is no play.html), the wasm, the assets) and,
 ///                 on macOS, zig-out/apps/<title>.app
 ///   test          each game's tests, natively
 ///   test-browser  `options.browser_tests` in headless Chrome
@@ -82,7 +83,14 @@ pub fn addGames(b: *std.Build, dep: *std.Build.Dependency, options: Options) voi
 
     // Everything the browser loads, gathered next to a generated module that embeds it.
     var site: Site = .{ .b = b, .dir = b.addWriteFiles() };
-    for ([_][]const u8{ "index.html", "play.html", "host.js" }) |page| site.add(dep.path(b.fmt("web/{s}", .{page})), page);
+    // With exactly one game the site is that game: index.html is its page, with no list of games.
+    if (options.games.len == 1) {
+        site.add(dep.path("web/game.html"), "index.html");
+    } else {
+        site.add(dep.path("web/index.html"), "index.html");
+        site.add(dep.path("web/game.html"), "play.html");
+    }
+    site.add(dep.path("web/host.js"), "host.js");
     site.write("games.js", gamesJs(b, options));
     if (options.assets_dir) |dir| {
         for (options.games) |g| {
@@ -196,6 +204,7 @@ pub fn addGames(b: *std.Build, dep: *std.Build.Dependency, options: Options) voi
             const app_options = b.addOptions();
             app_options.addOption([]const u8, "name", g.name);
             app_options.addOption([]const u8, "title", g.title);
+            app_options.addOption([]const u8, "page", if (options.games.len == 1) "" else b.fmt("play.html?game={s}", .{g.name}));
             app_options.addOption(f64, "width", g.width);
             app_options.addOption(f64, "height", g.height);
             const app = b.addExecutable(.{

@@ -12,7 +12,7 @@ const options = @import("app_options");
 pub fn main() void {
     runApp(
         std.fmt.comptimePrint("{s}", .{options.title}),
-        std.fmt.comptimePrint("game://app/play.html?game={s}", .{options.name}),
+        std.fmt.comptimePrint("game://app/{s}", .{options.page}),
         options.width,
         options.height,
     );

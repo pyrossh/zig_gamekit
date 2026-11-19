@@ -109,12 +109,13 @@ fn respond(request: *std.http.Server.Request) !void {
 
 test find {
     try std.testing.expectEqualStrings("/index.html", find("/").?.path);
-    try std.testing.expectEqualStrings("/play.html", find("/play.html?game=clockwork").?.path);
+    try std.testing.expectEqualStrings("/index.html", find("/index.html?game=clockwork").?.path);
     try std.testing.expect(find("/nope.js") == null);
-    try std.testing.expect(find("/play%2") == null);
-    try std.testing.expect(find("/play%zz.html") == null);
-    try std.testing.expectEqualStrings("/play.html", find("/play%2Ehtml#top").?.path);
-    try std.testing.expectEqualStrings("application/wasm", contentType("/clockwork.wasm"));
+    try std.testing.expect(find("/index%2") == null);
+    try std.testing.expect(find("/index%zz.html") == null);
+    try std.testing.expectEqualStrings("/index.html", find("/index%2Ehtml#top").?.path);
+    try std.testing.expectEqualStrings("/index.html", find("/?game=clockwork").?.path);
+    try std.testing.expectEqualStrings("application/wasm", contentType("/game.wasm"));
 }
 
 test percentDecode {

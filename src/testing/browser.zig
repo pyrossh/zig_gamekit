@@ -41,12 +41,14 @@ pub fn launch() !*Browser {
     return Browser.launch(testing.allocator, testing.io, options);
 }
 
-/// A fresh browser on a game, once it is running.
+/// A fresh browser on a game, once it is running. On a single-game site (no play.html) the
+/// game's page is the site's "/".
 pub fn open(game: []const u8) !*Browser {
     const b = try launch();
     errdefer b.close();
     var path: [96]u8 = undefined;
-    try b.goto(try url(try std.fmt.bufPrint(&path, "/play.html?game={s}", .{game})));
+    const target = if (site.find("/play.html") == null) "/" else try std.fmt.bufPrint(&path, "/play.html?game={s}", .{game});
+    try b.goto(try url(target));
     try b.waitFor("document.body?.dataset.ready === '1'", 10_000);
     try b.waitFor("window.__game.stats().frames > 3", 10_000);
     return b;

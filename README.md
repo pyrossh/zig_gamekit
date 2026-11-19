@@ -151,7 +151,7 @@ test "holding right moves the square right" {
 Then:
 
 ```sh
-zig build                 # zig-out/web: index.html, play.html?game=catch, catch.wasm, assets
+zig build                 # zig-out/web: index.html (the game), catch.wasm, assets
                           # zig-out/apps/Catch.app on macOS
 zig build serve           # play at http://127.0.0.1:8080 (-- -p PORT for another port)
 zig build run-catch       # play in its own window (macOS)
@@ -277,7 +277,7 @@ const std = @import("std");
 const gb = @import("gamekit_browser");
 
 test "the arrow keys move the square" {
-    const b = try gb.open("catch"); // headless Chrome on play.html?game=catch, once running
+    const b = try gb.open("catch"); // headless Chrome on the game page, once running
     defer b.close();
     const x0 = try gb.probe(b, 1);
     try b.keyDown("ArrowRight");
@@ -315,7 +315,9 @@ The browser itself can `keyDown`/`keyUp`/`press` (by `KeyboardEvent.code`, e.g.
 ## Several games in one site
 
 `games` takes any number; each gets `play.html?game=<name>`, an entry on `index.html`
-(`title` and `blurb`), a macOS app and a `run-<name>` step. `hint` is shown at the bottom
+(`title` and `blurb`), a macOS app and a `run-<name>` step. A site with exactly one game
+is that game: its `index.html` is the game's page (no "All games" link, no `play.html`,
+no list), so `/` plays it. `hint` is shown at the bottom
 of its page until the first key or click. `width` and `height` set its app window.
 
 ## The examples

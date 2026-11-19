@@ -19,14 +19,17 @@
 <body>
   <canvas id="game"></canvas>
   <div id="hint">Loading…</div>
-  <a id="back" href="./">All games</a>
   <script src="games.js"></script>
   <script src="bridge_gen.js"></script>
   <script src="host.js"></script>
   <script>
     const hint = document.getElementById("hint");
-    // In the desktop app (game://) there is no list of games to go back to.
-    if (location.protocol === "game:") document.getElementById("back").remove();
+    // Several games: a way back to the list. A single-game site serves this page as its
+    // index.html, and the desktop app (game://) has no list either.
+    if (location.protocol !== "game:" && Object.keys(GAMES).length > 1) {
+      const back = Object.assign(document.createElement("a"), { id: "back", href: "./", textContent: "All games" });
+      document.body.append(back);
+    }
     const name = new URLSearchParams(location.search).get("game") || Object.keys(GAMES)[0];
     const game = GAMES[name];
     if (!game) {
