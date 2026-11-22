@@ -262,15 +262,19 @@ void main() { o_col = texel() * v_col; }`;
   function makeAudio() {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const buffers = []; // handle -> AudioBuffer
-    const voices = new Map(); // handle -> Set of { src, gain }
-    const stats = { plays: 0, decoded: 0 };
-    // Sound.fromBytes handles still decoding that were asked to play: handle -> { vol, loop, at }.
+    const voices = new Map(); // handle -> Set of { src, gain, pan, id }
+    const byId = new Map(); // Sound.playVoice handle -> its voice, until it ends
+    const stats = { plays: 0, decoded: 0, voices: 0 };
+    // Sound.fromBytes handles still decoding that were asked to play: handle -> { vol, loop, at, id, pan }.
     const waiting = new Map();
     const LATE_MS = 1500;
 
-    function start(h, vol, loop) {
+    // A voice of handle `h`: buffer -> gain -> (stereo panner) -> out. `id` is the game's
+    // number of a Sound.playVoice voice (-1 for play and loop). WebKit before 14.1 has no
+    // StereoPannerNode: its voices play centred.
+    function start(h, vol, loop, id = -1, pan = 0) {
       const buffer = buffers[h];
-      if (buffer === null) waiting.set(h, { vol, loop, at: performance.now() });
+      if (buffer === null) waiting.set(h, { vol, loop, at: performance.now(), id, pan });
       if (!buffer) return;
       stats.plays++;
       const src = ctx.createBufferSource();
@@ -278,12 +282,28 @@ void main() { o_col = texel() * v_col; }`;
       src.loop = loop;
       const gain = ctx.createGain();
       gain.gain.value = vol;
-      src.connect(gain).connect(ctx.destination);
-      const v = { src, gain };
+      let panner = null;
+      if (id >= 0 && ctx.createStereoPanner) {
+        panner = ctx.createStereoPanner();
+        panner.pan.value = pan;
+        src.connect(gain).connect(panner).connect(ctx.destination);
+      } else src.connect(gain).connect(ctx.destination);
+      const v = { src, gain, panner, id };
       if (!voices.has(h)) voices.set(h, new Set());
       voices.get(h).add(v);
-      src.onended = () => voices.get(h).delete(v);
+      if (id >= 0) byId.set(id, v);
+      stats.voices = byId.size;
+      src.onended = () => {
+        voices.get(h).delete(v);
+        forget(v);
+      };
       src.start();
+    }
+
+    function forget(v) {
+      if (v.id >= 0 && byId.get(v.id) === v) byId.delete(v.id);
+      v.src.disconnect();
+      stats.voices = byId.size;
     }
 
     function stop(h) {
@@ -293,8 +313,15 @@ void main() { o_col = texel() * v_col; }`;
       for (const v of set) {
         v.src.onended = null;
         try { v.src.stop(); } catch (_) {}
+        forget(v);
       }
       set.clear();
+    }
+
+    // A voice still waiting for its sound to decode: its entry in `waiting`.
+    function waitingVoice(id) {
+      for (const w of waiting.values()) if (w.id === id) return w;
+      return null;
     }
 
     return {
@@ -315,7 +342,7 @@ void main() { o_col = texel() * v_col; }`;
             stats.decoded++;
             const w = waiting.get(h);
             waiting.delete(h);
-            if (w && (w.loop || performance.now() - w.at < LATE_MS)) start(h, w.vol, w.loop);
+            if (w && (w.loop || performance.now() - w.at < LATE_MS)) start(h, w.vol, w.loop, w.id, w.pan);
           },
           () => { buffers[h] = undefined; waiting.delete(h); }
         );
@@ -334,6 +361,29 @@ void main() { o_col = texel() * v_col; }`;
       soundStop: stop,
       soundSetVolume(h, vol) {
         for (const v of voices.get(h) || []) v.gain.gain.value = vol;
+      },
+      voicePlay: (h, id, vol, pan) => start(h, vol, false, id, pan),
+      // A voice that has ended (or never played) is no longer known: nothing happens.
+      voiceSet(id, vol, pan) {
+        const v = byId.get(id);
+        if (v) {
+          v.gain.gain.value = vol;
+          if (v.panner) v.panner.pan.value = pan;
+          return;
+        }
+        const w = waitingVoice(id);
+        if (w) { w.vol = vol; w.pan = pan; }
+      },
+      voiceStop(id) {
+        const v = byId.get(id);
+        if (v) {
+          v.src.onended = null;
+          try { v.src.stop(); } catch (_) {}
+          for (const set of voices.values()) set.delete(v);
+          forget(v);
+          return;
+        }
+        for (const [h, w] of waiting) if (w.id === id) waiting.delete(h);
       },
     };
   }
@@ -594,7 +644,7 @@ void main() { o_col = texel() * v_col; }`;
     // For tests and tools: the game's numbers, the renderer's and the audio's counts, a pixel.
     const test = {
       probe: (i) => game.probe(i),
-      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays, soundsDecoded: audio.stats.decoded }),
+      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays, voices: audio.stats.voices, soundsDecoded: audio.stats.decoded }),
       pixelRequests: [],
       // The colour at CSS (x, y) of the next frame drawn.
       pixel(x, y) {

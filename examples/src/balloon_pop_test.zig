@@ -13,6 +13,11 @@ fn key(k: u16) [1]kit.Event {
     return .{.{ .key_down = k }};
 }
 
+fn tags(evs: []const g.Event, out: *[16]std.meta.Tag(g.Event)) []const std.meta.Tag(g.Event) {
+    for (evs, 0..) |e, i| out[i] = std.meta.activeTag(e);
+    return out[0..evs.len];
+}
+
 fn tick(s: *g.State, evs: []const kit.Event, out: *g.Events) []const g.Event {
     out.* = .{};
     const in: kit.Input = .{ .events = evs };
@@ -50,7 +55,10 @@ test "a press on a balloon pops it, counts it and says so; a press on the sky do
     var s = centred();
     var ev: g.Events = .{};
     try testing.expectEqual(@as(usize, 0), tick(&s, &press(100, 100), &ev).len);
-    try testing.expectEqualSlices(g.Event, &.{.popped}, tick(&s, &press(410, 310), &ev));
+    const popped = tick(&s, &press(410, 310), &ev);
+    try testing.expectEqual(@as(usize, 1), popped.len);
+    // A balloon in the middle of the sky pops centred.
+    try testing.expectApproxEqAbs(@as(f32, 0), popped[0].popped, 0.01);
     try testing.expect(s.field.balloons[0].popped());
     try testing.expectEqual(@as(u32, 1), s.field.pops);
     // A popped balloon is not hit again.
@@ -80,7 +88,8 @@ test "every tenth pop throws a party for a while" {
     var s = centred();
     var ev: g.Events = .{};
     s.field.pops = 9;
-    try testing.expectEqualSlices(g.Event, &.{ .popped, .party }, tick(&s, &press(400, 300), &ev));
+    var t: [16]std.meta.Tag(g.Event) = undefined;
+    try testing.expectEqualSlices(std.meta.Tag(g.Event), &.{ .popped, .party }, tags(tick(&s, &press(400, 300), &ev), &t));
     try testing.expect(s.partying());
     for (0..@as(usize, @intFromFloat(g.party_time / dt)) + 2) |_| _ = tick(&s, &.{}, &ev);
     try testing.expect(!s.partying());
@@ -131,4 +140,11 @@ test "a frame draws the sky, the balloons and the count in few draw calls" {
     g.draw(&s, g.Assets.none, &r, undefined);
     try testing.expectEqual(@as(usize, 1), r.batch_len);
     r.end();
+}
+
+test "a pop pans with its balloon across the sky" {
+    try testing.expectEqual(@as(f32, -1), g.panOf(0));
+    try testing.expectEqual(@as(f32, 0), g.panOf(400));
+    try testing.expectEqual(@as(f32, 0.5), g.panOf(600));
+    try testing.expectEqual(@as(f32, 1), g.panOf(900));
 }

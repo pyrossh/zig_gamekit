@@ -209,6 +209,17 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
   the background: a `loop` asked for meanwhile starts when it is ready, a `play` too
   unless it would be over 1.5 s late. `setVolume(volume)` changes its playing voices and
   `release()` frees the decoded audio (music is about 10 MB a minute).
+- **Voices, panned and moved while they play:** `sound.playVoice(volume, pan) gk.Voice`
+  plays a sound once as its own voice, at `volume` (0..1) and stereo `pan` (-1 left, 0
+  centre, 1 right, clamped), and returns its handle; `voice.set(volume, pan)` changes it
+  as it plays (a sound in the world as the camera pans) and `voice.stop()` ends it. The
+  game numbers the voices, so playing one waits for no answer; the host forgets a voice
+  when it ends, and `set` or `stop` on an ended voice do nothing. A voice is one of its
+  sound's, so the sound's `stop`, `setVolume` and `release` reach it too. The host gives
+  each voice a Web Audio `GainNode` and `StereoPannerNode`; the macOS apps run the same
+  host in WebKit, so they pan alike (a WebKit too old for `StereoPannerNode`, before
+  Safari 14.1, plays voices centred). The browser tests' `stat(b, "voices")` counts the
+  voices still playing.
 - **Textures from pixels:** `gk.Texture.fromPixels(w: u32, h: u32, rgba: []const u8)
   gk.Texture` makes a texture from straight (non-premultiplied) RGBA8 pixels, row by row
   from the top-left, filtered nearest; `gk.Texture.fromPixelsFilter(w, h, rgba, .nearest |

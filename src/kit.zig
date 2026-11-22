@@ -36,6 +36,7 @@ pub const File = file.File;
 pub const Storage = @import("engine/storage.zig").Storage;
 pub const Random = @import("engine/random.zig").Random;
 pub const Sound = @import("engine/sound.zig").Sound;
+pub const Voice = @import("engine/sound.zig").Voice;
 const ticker = @import("engine/ticker.zig");
 pub const Ticker = ticker.Ticker;
 pub const tick_dt = ticker.tick_dt;

@@ -95,6 +95,8 @@ test "balloon_pop: clicking a balloon pops it and plays a sound; Z takes it back
     try waitProbe(b, 0, is(1));
     try testing.expectEqual(1, try probe(b, 12 + 3 * t));
     try expect(try stat(b, "plays") > plays);
+    // The pop is a voice of its own (panned to the balloon), forgotten once it ends.
+    try b.waitFor("window.__game.stats().voices === 0", 5_000);
     try testing.expectEqual(1, try probe(b, 2)); // one pop to take back
     try b.press("KeyZ");
     try waitProbe(b, 0, is(0));

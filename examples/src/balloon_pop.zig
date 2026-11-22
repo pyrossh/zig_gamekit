@@ -154,7 +154,8 @@ pub const State = struct {
     }
 };
 
-pub const Event = enum { popped, party };
+/// A pop says where across the sky it was, -1 left .. 1 right, for its sound's pan.
+pub const Event = union(enum) { popped: f32, party };
 
 pub const Events = struct {
     buf: [16]Event = undefined,
@@ -196,7 +197,7 @@ pub fn update(s: *State, in: *const kit.Input, dt: f32, events: *Events) void {
             const f = &s.field;
             f.balloons[i].pop();
             f.pops += 1;
-            events.push(.popped);
+            events.push(.{ .popped = panOf(f.balloons[i].drawnX()) });
             if (f.pops % party_every == 0) {
                 f.party_at = f.clock;
                 events.push(.party);
@@ -216,9 +217,15 @@ pub fn update(s: *State, in: *const kit.Input, dt: f32, events: *Events) void {
     }
 }
 
+/// The stereo pan of a point `x` across the sky.
+pub fn panOf(x: f32) f32 {
+    return std.math.clamp(x / world_w * 2 - 1, -1, 1);
+}
+
 pub fn playSounds(events: []const Event, a: Assets) void {
     for (events) |ev| switch (ev) {
-        .popped => a.pop.play(0.9),
+        // A voice of its own, panned to where the balloon was.
+        .popped => |pan| _ = a.pop.playVoice(0.9, pan),
         .party => a.party.play(0.6),
     };
 }

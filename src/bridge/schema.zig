@@ -56,6 +56,11 @@ pub const commands = [_]Command{
     .{ .name = "soundLoop", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundLoop(s, vol);" },
     .{ .name = "soundStop", .params = &.{p("s", .i32)}, .js = "h.soundStop(s);" },
     .{ .name = "soundSetVolume", .params = &.{ p("s", .i32), p("vol", .f32) }, .js = "h.soundSetVolume(s, vol);" },
+    // Voices: one playing instance of sound `s`, numbered `v` by the game (engine/sound.zig),
+    // at a volume and a stereo pan (-1 left .. 1 right). The host forgets a voice when it ends.
+    .{ .name = "voicePlay", .params = &.{ p("s", .i32), p("v", .i32), p("vol", .f32), p("pan", .f32) }, .js = "h.voicePlay(s, v, vol, pan);" },
+    .{ .name = "voiceSet", .params = &.{ p("v", .i32), p("vol", .f32), p("pan", .f32) }, .js = "h.voiceSet(v, vol, pan);" },
+    .{ .name = "voiceStop", .params = &.{p("v", .i32)}, .js = "h.voiceStop(v);" },
     // Stops a sound made by soundFromBytes and frees its decoded audio (the handle is dead).
     .{ .name = "soundRelease", .params = &.{p("s", .i32)}, .js = "h.soundRelease(s);" },
     // Page. The game fills the whole screen, or leaves full screen (the browser's Fullscreen
