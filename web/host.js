@@ -264,7 +264,7 @@ void main() { o_col = texel() * v_col; }`;
     const buffers = []; // handle -> AudioBuffer
     const voices = new Map(); // handle -> Set of { src, gain, pan, id }
     const byId = new Map(); // Sound.playVoice handle -> its voice, until it ends
-    const stats = { plays: 0, decoded: 0, voices: 0 };
+    const stats = { plays: 0, decoded: 0, voices: 0, voicePlays: 0 };
     // Sound.fromBytes handles still decoding that were asked to play: handle -> { vol, loop, at, id, pan }.
     const waiting = new Map();
     const LATE_MS = 1500;
@@ -291,7 +291,10 @@ void main() { o_col = texel() * v_col; }`;
       const v = { src, gain, panner, id };
       if (!voices.has(h)) voices.set(h, new Set());
       voices.get(h).add(v);
-      if (id >= 0) byId.set(id, v);
+      if (id >= 0) {
+        byId.set(id, v);
+        stats.voicePlays++;
+      }
       stats.voices = byId.size;
       src.onended = () => {
         voices.get(h).delete(v);
@@ -644,7 +647,7 @@ void main() { o_col = texel() * v_col; }`;
     // For tests and tools: the game's numbers, the renderer's and the audio's counts, a pixel.
     const test = {
       probe: (i) => game.probe(i),
-      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays, voices: audio.stats.voices, soundsDecoded: audio.stats.decoded }),
+      stats: () => ({ frames: r.stats.frames, draws: r.stats.draws, plays: audio.stats.plays, voices: audio.stats.voices, voicePlays: audio.stats.voicePlays, soundsDecoded: audio.stats.decoded }),
       pixelRequests: [],
       // The colour at CSS (x, y) of the next frame drawn.
       pixel(x, y) {

@@ -219,7 +219,7 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
   each voice a Web Audio `GainNode` and `StereoPannerNode`; the macOS apps run the same
   host in WebKit, so they pan alike (a WebKit too old for `StereoPannerNode`, before
   Safari 14.1, plays voices centred). The browser tests' `stat(b, "voices")` counts the
-  voices still playing.
+  voices still playing, `stat(b, "voicePlays")` those started.
 - **Textures from pixels:** `gk.Texture.fromPixels(w: u32, h: u32, rgba: []const u8)
   gk.Texture` makes a texture from straight (non-premultiplied) RGBA8 pixels, row by row
   from the top-left, filtered nearest; `gk.Texture.fromPixelsFilter(w, h, rgba, .nearest |

@@ -80,7 +80,7 @@ pub fn is(comptime want: f64) fn (f64) bool {
 }
 
 /// The host's counts: "frames", "draws" (the last frame's draw calls), "plays" (sounds
-/// started) or "voices" (`Sound.playVoice` voices still playing).
+/// started), "voices" (`Sound.playVoice` voices still playing) or "voicePlays" (voices started).
 pub fn stat(b: *Browser, name: []const u8) !f64 {
     var buf: [64]u8 = undefined;
     return b.evalNumber(try std.fmt.bufPrint(&buf, "window.__game.stats().{s}", .{name}));
