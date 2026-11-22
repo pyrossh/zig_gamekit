@@ -7,7 +7,8 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const schema = @import("schema.zig");
+/// The commands, for tests that read what a frame sent (`schema.opcode`).
+pub const schema = @import("schema.zig");
 const Color = @import("../engine/color.zig").Color;
 
 pub const is_wasm = builtin.cpu.arch.isWasm();
