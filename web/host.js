@@ -529,7 +529,11 @@ void main() { o_col = texel() * v_col; }`;
   async function start({ canvas, wasm, assets, name, onReady }) {
     const r = makeRenderer(canvas);
     const audio = makeAudio();
-    const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw, toggleFullscreen };
+    // A game drawing its own cursor sprite hides the system one over the canvas.
+    const cursorHidden = (hidden) => {
+      canvas.style.cursor = hidden ? "none" : "";
+    };
+    const h = { ...r, ...audio, clear: r.clear, geometry: r.geometry, draw: r.draw, toggleFullscreen, cursorHidden };
 
     // Every asset is fetched and decoded before the module starts, so its loads are
     // synchronous lookups.

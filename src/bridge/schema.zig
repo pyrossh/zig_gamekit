@@ -66,6 +66,9 @@ pub const commands = [_]Command{
     // Page. The game fills the whole screen, or leaves full screen (the browser's Fullscreen
     // API; it needs a recent click, which a button the player pressed is).
     .{ .name = "toggleFullscreen", .params = &.{}, .js = "h.toggleFullscreen();" },
+    // Hides the system pointer over the canvas (CSS `cursor: none`), or shows it again, for a
+    // game that draws its own cursor sprite at the pointer.
+    .{ .name = "cursorHidden", .params = &.{p("hidden", .i32)}, .js = "h.cursorHidden(hidden);" },
 };
 
 /// The opcode of a command, by name; a compile error for a name the schema lacks.

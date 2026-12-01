@@ -53,6 +53,12 @@ pub const Viewport = @import("gfx/viewport.zig").Viewport;
 pub fn toggleFullscreen() void {
     bridge.cmd("toggleFullscreen", .{});
 }
+
+/// Hides the system pointer over the game (or shows it again), for a game that draws its own
+/// cursor at `Input.mouse_pos`. Native builds (tests) ignore it.
+pub fn setCursorHidden(hidden: bool) void {
+    bridge.cmd("cursorHidden", .{@as(i32, @intFromBool(hidden))});
+}
 const app = @import("app.zig");
 pub const App = app.App;
 pub const Screen = app.Screen;
