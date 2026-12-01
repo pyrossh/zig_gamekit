@@ -17,6 +17,9 @@ const Slot = struct {
     held: bool = false,
     /// Released while loading: the slot is freed when the host reports it is done.
     orphan: bool = false,
+    /// Bytes arrived so far and the size the server announced (0 when it gave none).
+    received: u32 = 0,
+    expected: u32 = 0,
 };
 
 var slots: std.ArrayList(Slot) = .empty;
@@ -26,6 +29,14 @@ pub const File = struct {
     id: u32,
 
     pub const State = enum { loading, ready, failed };
+
+    /// How much of a file has arrived, for a download bar: `total` is the size the server
+    /// announced (Content-Length, the bytes on the wire), 0 when unknown. Once the file is
+    /// ready both are its length.
+    pub const Progress = struct {
+        received: u32 = 0,
+        total: u32 = 0,
+    };
 
     /// Starts fetching `path` (relative to the page) and returns its handle at once.
     pub fn fetch(path: []const u8) File {
@@ -58,6 +69,16 @@ pub const File = struct {
         return if (s.state == .ready) s.bytes else &.{};
     }
 
+    /// How much has arrived (zero for a released or failed file).
+    pub fn progress(self: File) Progress {
+        const s = self.slot() orelse return .{};
+        return switch (s.state) {
+            .loading => .{ .received = s.received, .total = s.expected },
+            .ready => .{ .received = @intCast(s.bytes.len), .total = @intCast(s.bytes.len) },
+            .failed => .{},
+        };
+    }
+
     /// Frees the file's memory; the handle is dead afterwards. Fine while loading.
     pub fn release(self: File) void {
         const s = self.slot() orelse return;
@@ -86,6 +107,16 @@ pub const File = struct {
     pub fn hostAlloc(id: u32, len: u32) u32 {
         const room = reserve(id, len) orelse return 0;
         return @truncate(@intFromPtr(room.ptr));
+    }
+
+    /// Called by the host as file `id` streams in: `received` bytes so far of `total`
+    /// (0 when the server did not say).
+    pub fn hostProgress(id: u32, received: u32, total: u32) void {
+        if (id >= slots.items.len) return;
+        const s = &slots.items[id];
+        if (!s.held or s.state != .loading) return;
+        s.received = received;
+        s.expected = total;
     }
 
     /// Called by the host after copying (`ok`) or failing to fetch file `id`.
@@ -118,6 +149,18 @@ test "a fetch is loading until the host has copied the bytes in" {
     f.release();
     try std.testing.expectEqual(File.State.failed, f.state());
     try std.testing.expectEqual(@as(usize, 0), f.bytes().len);
+}
+
+test "progress follows the host until the file is ready" {
+    const f = File.fetch("assets/data/big.bin");
+    defer f.release();
+    try std.testing.expectEqual(File.Progress{}, f.progress());
+    File.hostProgress(f.id, 100, 400);
+    try std.testing.expectEqual(File.Progress{ .received = 100, .total = 400 }, f.progress());
+    File.reserve(f.id, 5).?[0..5].* = .{ 1, 2, 3, 4, 5 };
+    File.hostDone(f.id, true);
+    // Ready: the length of the bytes, whatever the wire said.
+    try std.testing.expectEqual(File.Progress{ .received = 5, .total = 5 }, f.progress());
 }
 
 test "a failed fetch is failed, and a released slot is reused" {

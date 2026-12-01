@@ -597,12 +597,37 @@ void main() { o_col = texel() * v_col; }`;
           console.warn("[game] fetch " + path + ": " + err);
           game.fileDone(id, 0);
         };
+        // Streamed, so a game can draw a download bar (File.progress): the parts are kept
+        // here and copied into the game's memory once all have come.
+        const read = async (res) => {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const total = Number(res.headers.get("Content-Length")) || 0;
+          if (!res.body) return new Uint8Array(await res.arrayBuffer());
+          const reader = res.body.getReader();
+          const parts = [];
+          let got = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parts.push(value);
+            got += value.byteLength;
+            game.fileProgress(id, got, total);
+          }
+          if (parts.length === 1) return parts[0];
+          const all = new Uint8Array(got);
+          let at = 0;
+          for (const p of parts) {
+            all.set(p, at);
+            at += p.byteLength;
+          }
+          return all;
+        };
         fetch(path)
-          .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("HTTP " + res.status))))
-          .then((buf) => {
-            const at = game.fileAlloc(id, buf.byteLength);
-            if (buf.byteLength > 0 && at === 0) return fail("out of memory");
-            new Uint8Array(memory.buffer, at, buf.byteLength).set(new Uint8Array(buf));
+          .then(read)
+          .then((bytes) => {
+            const at = game.fileAlloc(id, bytes.byteLength);
+            if (bytes.byteLength > 0 && at === 0) return fail("out of memory");
+            new Uint8Array(memory.buffer, at, bytes.byteLength).set(bytes);
             game.fileDone(id, 1);
           })
           .catch(fail);

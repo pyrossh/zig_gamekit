@@ -242,7 +242,13 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
   ```
 
   `assets_dir` must be a path in the package (`b.path`). `Game.assets` still lists the
-  images and sounds loaded before the game starts.
+  images and sounds loaded before the game starts. Files the build makes (a packed
+  archive) go in `Game.site_files`, each `.{ .path = "assets/packs/core.pack", .src =
+  lazy_path }`, served like the rest.
+
+  `file.progress()` says how much has arrived while it loads, for a download bar:
+  `.received` bytes of `.total`, the size the server announced (0 when it gave none, and
+  the bytes on the wire when it compressed them). Once ready, both are the file's length.
 - **Memory:** `gk.allocator: std.mem.Allocator` is for what outlives a frame:
   `std.heap.wasm_allocator` in the browser (the wasm's linear memory, grown on demand; 4 GB
   at most) and `std.heap.smp_allocator` in the native tests. Free what you allocate; `File`

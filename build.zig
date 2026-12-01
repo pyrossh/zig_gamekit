@@ -33,6 +33,9 @@ pub const Game = struct {
     /// "assets/<dir>/<file>" for `File.fetch` to load at run time, as big as you like:
     /// they are in the site (and the macOS apps), never in the wasm.
     asset_dirs: []const []const u8 = &.{},
+    /// Files the build makes (a packed archive, generated data), served at `path` (e.g.
+    /// "assets/packs/core.pack") for `File.fetch`, like the files of `asset_dirs`.
+    site_files: []const SiteFile = &.{},
     /// A line under the title on the index page.
     blurb: []const u8 = "",
     /// The controls, shown at the bottom of the game's page until the first key or click.
@@ -40,6 +43,12 @@ pub const Game = struct {
     /// The macOS app's window size.
     width: f64 = 960,
     height: f64 = 720,
+};
+
+/// A generated file of the site: `src` served at `path` (relative to the page).
+pub const SiteFile = struct {
+    path: []const u8,
+    src: LazyPath,
 };
 
 pub const Options = struct {
@@ -97,6 +106,9 @@ pub fn addGames(b: *std.Build, dep: *std.Build.Dependency, options: Options) voi
             for (g.assets) |asset| site.add(dir.path(b, asset), b.fmt("assets/{s}", .{asset}));
             for (g.asset_dirs) |sub| site.addDirectory(dir, sub);
         }
+    }
+    for (options.games) |g| {
+        for (g.site_files) |f| site.add(f.src, f.path);
     }
 
     // The JS decoder of the command buffer, generated from the bridge's schema.

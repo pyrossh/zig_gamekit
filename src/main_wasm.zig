@@ -37,6 +37,11 @@ export fn fileAlloc(id: u32, len: u32) u32 {
     return kit.File.hostAlloc(id, len);
 }
 
+/// Called by the host as the file `id` streams in: `received` of `total` bytes (0 if unknown).
+export fn fileProgress(id: u32, received: u32, total: u32) void {
+    kit.File.hostProgress(id, received, total);
+}
+
 /// Called by the host after it copied (ok = 1) or failed to fetch the file `id`.
 export fn fileDone(id: u32, ok: u32) void {
     kit.File.hostDone(id, ok != 0);
