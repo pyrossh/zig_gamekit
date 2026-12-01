@@ -26,14 +26,32 @@ fn serveSite(path: []const u8) ?Browser.Response {
     return .{ .data = file.data, .content_type = site.contentType(file.path) };
 }
 
-/// Browser options that serve your build: the page's requests go to `Browser.origin`.
+/// Browser options that can also answer `Browser.origin` from memory; `url` serves over HTTP.
 pub const options: Browser.Options = .{ .serve = serveSite };
 
 var url_buf: [256]u8 = undefined;
 
+/// The build served over real HTTP on 127.0.0.1 (a free port), started by the first `url`:
+/// a big file (a packed archive of hundreds of MB) streams as it would from a host, where
+/// answering through DevTools (`options.serve`) would send it as one base64 message; and
+/// 127.0.0.1 is a secure context, so `File.fetchCached`'s Cache Storage works as on https.
+var server: ?site.Server = null;
+var origin_buf: [64]u8 = undefined;
+var origin: []const u8 = "";
+
+fn serverOrigin() ![]const u8 {
+    if (server == null) {
+        server = try site.Server.listen(testing.io, 0);
+        const t = try std.Thread.spawn(.{}, site.Server.run, .{ &server.?, testing.io });
+        t.detach();
+        origin = try std.fmt.bufPrint(&origin_buf, "http://127.0.0.1:{d}", .{server.?.port()});
+    }
+    return origin;
+}
+
 /// `path` (such as "/" or "/play.html?game=x") on your build, for `Browser.goto`.
 pub fn url(path: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(&url_buf, "{s}{s}", .{ Browser.origin, path });
+    return std.fmt.bufPrint(&url_buf, "{s}{s}", .{ try serverOrigin(), path });
 }
 
 /// A fresh browser on a blank page that can load your build; `close` it.

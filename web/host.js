@@ -591,7 +591,7 @@ void main() { o_col = texel() * v_col; }`;
       // A copy of the bytes: decodeAudioData detaches the buffer it is given.
       soundFromBytes: (ptr, len) => audio.addSoundFromBytes(new Uint8Array(memory.buffer, ptr, len).slice()),
       // File.fetch: the bytes go straight into memory the game allocated for them.
-      fileFetch(id, ptr, len) {
+      fileFetch(id, ptr, len, cached) {
         const path = str(ptr, len);
         const fail = (err) => {
           console.warn("[game] fetch " + path + ": " + err);
@@ -622,8 +622,31 @@ void main() { o_col = texel() * v_col; }`;
           }
           return all;
         };
-        fetch(path)
-          .then(read)
+        // File.fetchCached: Cache Storage first; a miss is fetched, then stored, and the
+        // copies of the same path under another version (query) are dropped.
+        const load = async () => {
+          if (!cached || !self.caches) return read(await fetch(path));
+          let cache = null;
+          try {
+            cache = await caches.open("gamekit-files");
+          } catch (_) {}
+          if (!cache) return read(await fetch(path));
+          const url = new URL(path, location.href);
+          const hit = await cache.match(url.href);
+          if (hit) return read(hit);
+          const bytes = await read(await fetch(path));
+          try {
+            for (const k of await cache.keys()) {
+              const u = new URL(k.url);
+              if (u.pathname === url.pathname && u.href !== url.href) await cache.delete(k);
+            }
+            await cache.put(url.href, new Response(bytes, { headers: { "Content-Length": String(bytes.byteLength) } }));
+          } catch (err) {
+            console.warn("[game] cache " + path + ": " + err);
+          }
+          return bytes;
+        };
+        load()
           .then((bytes) => {
             const at = game.fileAlloc(id, bytes.byteLength);
             if (bytes.byteLength > 0 && at === 0) return fail("out of memory");

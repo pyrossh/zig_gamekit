@@ -33,7 +33,7 @@ const host = if (is_wasm) struct {
     extern "env" fn fontLoad(info: *FontInfo) i32;
     extern "env" fn soundLoad(ptr: [*]const u8, len: u32) i32;
     extern "env" fn soundFromBytes(ptr: [*]const u8, len: u32) i32;
-    extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32) void;
+    extern "env" fn fileFetch(id: u32, ptr: [*]const u8, len: u32, cached: u32) void;
     extern "env" fn storageSave(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) u32;
     extern "env" fn storageSize(kptr: [*]const u8, klen: u32) i32;
     extern "env" fn storageRead(kptr: [*]const u8, klen: u32, dst: [*]u8) u32;
@@ -66,7 +66,7 @@ const host = if (is_wasm) struct {
         return byte_sounds - 1;
     }
     /// A fetch that never completes: tests drive `File.hostAlloc` and `hostDone` themselves.
-    fn fileFetch(_: u32, _: [*]const u8, _: u32) void {}
+    fn fileFetch(_: u32, _: [*]const u8, _: u32, _: u32) void {}
     /// An in-memory store for the tests.
     var store: std.StringHashMapUnmanaged([]u8) = .empty;
     fn storageSave(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) u32 {
@@ -193,10 +193,11 @@ pub fn soundFromBytes(bytes: []const u8) i32 {
     return host.soundFromBytes(bytes.ptr, @intCast(bytes.len));
 }
 
-/// Asks the host to `fetch` `path` (relative to the page) for file `id` (engine/file.zig).
-pub fn fileFetch(id: u32, path: []const u8) void {
+/// Asks the host to `fetch` `path` (relative to the page) for file `id` (engine/file.zig);
+/// `cached`: from the browser's Cache Storage when it is there, and kept there.
+pub fn fileFetch(id: u32, path: []const u8, cached: bool) void {
     flush();
-    host.fileFetch(id, path.ptr, @intCast(path.len));
+    host.fileFetch(id, path.ptr, @intCast(path.len), @intFromBool(cached));
 }
 
 /// Stores `value` under `key` in the host's persistent storage; false if it refused.

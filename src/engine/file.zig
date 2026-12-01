@@ -40,13 +40,25 @@ pub const File = struct {
 
     /// Starts fetching `path` (relative to the page) and returns its handle at once.
     pub fn fetch(path: []const u8) File {
+        return start(path, false);
+    }
+
+    /// `fetch`, kept in the browser's Cache Storage: a later visit reads it from there
+    /// instead of the network. The URL is the key, so give a file that changes a version in
+    /// it (`"assets/all.pack?v=3f2a"`); fetching it drops the copies of the same path under
+    /// other versions. Where there is no Cache Storage it is a plain `fetch`.
+    pub fn fetchCached(url: []const u8) File {
+        return start(url, true);
+    }
+
+    fn start(path: []const u8, cached: bool) File {
         const gpa = memory.allocator;
         const id: u32 = free_ids.pop() orelse blk: {
             slots.append(gpa, .{}) catch @panic("out of memory");
             break :blk @intCast(slots.items.len - 1);
         };
         slots.items[id] = .{ .held = true };
-        bridge.fileFetch(id, path);
+        bridge.fileFetch(id, path, cached);
         return .{ .id = id };
     }
 

@@ -249,6 +249,12 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
   `file.progress()` says how much has arrived while it loads, for a download bar:
   `.received` bytes of `.total`, the size the server announced (0 when it gave none, and
   the bytes on the wire when it compressed them). Once ready, both are the file's length.
+
+  `gk.File.fetchCached(url)` is `fetch` kept in the browser's Cache Storage, for a big
+  download a later visit should not repeat: the URL is the key, so put a version in it
+  (`"assets/all.pack?v=3f2a"`); fetching it drops the copies of the same path under other
+  versions. Without Cache Storage (a page not served over https or localhost) it is a
+  plain `fetch`.
 - **Memory:** `gk.allocator: std.mem.Allocator` is for what outlives a frame:
   `std.heap.wasm_allocator` in the browser (the wasm's linear memory, grown on demand; 4 GB
   at most) and `std.heap.smp_allocator` in the native tests. Free what you allocate; `File`
