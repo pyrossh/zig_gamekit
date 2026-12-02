@@ -14,6 +14,8 @@
       transition: opacity 0.6s;
     }
     #back { position: fixed; right: 12px; bottom: 10px; font: 13px system-ui, sans-serif; color: #9fb3d9; }
+    /* Game.cover: over the page until its play button; the fragment styles its content. */
+    #cover { position: fixed; inset: 0; z-index: 10; overflow: auto; }
   </style>
 </head>
 <body>
@@ -30,12 +32,30 @@
       const back = Object.assign(document.createElement("a"), { id: "back", href: "./", textContent: "All games" });
       document.body.append(back);
     }
+    // Game.cover: the fragment over the page. While it is up, keys stay with it (the game's
+    // listener is on the window, added after this one); a [data-gk-play] click closes it.
+    function showCover(html) {
+      const cover = Object.assign(document.createElement("div"), { id: "cover", innerHTML: html });
+      const keep = (e) => e.stopImmediatePropagation();
+      addEventListener("keydown", keep);
+      addEventListener("keyup", keep);
+      cover.addEventListener("click", (e) => {
+        if (!e.target.closest("[data-gk-play]")) return;
+        e.preventDefault();
+        cover.remove();
+        removeEventListener("keydown", keep);
+        removeEventListener("keyup", keep);
+      });
+      document.body.append(cover);
+      cover.querySelector("[data-gk-play]")?.focus();
+    }
     const name = new URLSearchParams(location.search).get("game") || Object.keys(GAMES)[0];
     const game = GAMES[name];
     if (!game) {
       hint.textContent = "No game called " + name;
     } else {
       document.title = game.title;
+      if (game.cover) showCover(game.cover);
       OrbitHost.start({
         canvas: document.getElementById("game"),
         name,

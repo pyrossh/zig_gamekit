@@ -35,6 +35,13 @@ pub fn build(b: *std.Build) void {
                 .root = b.path("src/clockwork.zig"),
                 .blurb = "An orrery of planets, moons and walkers",
                 .hint = "Click a planet or a moon · click a walker to bring it forward · Space pauses",
+                // A cover (`Game.cover`): the orrery starts behind it.
+                .cover =
+                \\<style>#cover { display: grid; place-items: center; background: rgba(10, 13, 26, .92);
+                \\  color: #e6ecf8; font: 16px system-ui, sans-serif; }</style>
+                \\<div><h1>Clockwork</h1><p>An orrery of planets, moons and walkers.</p>
+                \\<button data-gk-play>Start</button></div>
+                ,
                 .assets = &.{"sprites.png"},
             },
             .{

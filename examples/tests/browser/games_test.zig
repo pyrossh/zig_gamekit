@@ -113,8 +113,35 @@ test "balloon_pop: clicking the sky pops nothing" {
     try testing.expectEqual(0, try probe(b, 0));
 }
 
-test "clockwork: clicking a planet selects it, clicking it again lets it go; Space pauses" {
+/// Clockwork past its cover.
+fn openClockwork() !*gb.Browser {
     const b = try open("clockwork");
+    errdefer b.close();
+    try expect(try b.evalBool("(document.querySelector('#cover [data-gk-play]')?.click(), !document.getElementById('cover'))"));
+    return b;
+}
+
+test "clockwork: the cover is up while the game runs behind it, keeps the keys, and Start closes it, by click or key" {
+    const b = try open("clockwork");
+    defer b.close();
+    try expect(try b.evalBool("document.querySelector('#cover h1')?.textContent === 'Clockwork'"));
+    try expect(try b.evalBool("document.activeElement === document.querySelector('#cover [data-gk-play]')"));
+    const frames = try stat(b, "frames");
+    try b.sleep(200);
+    try expect(try stat(b, "frames") > frames);
+    // Space presses the focused Start, closing the cover; it does not reach the game too
+    // (it would pause it).
+    try b.press("Space");
+    try b.waitFor("!document.getElementById('cover')", 5_000);
+    try b.sleep(200);
+    try testing.expectEqual(@as(f64, 0), try probe(b, 1));
+    try b.press("Space");
+    try waitProbe(b, 1, is(1));
+    try expectNoErrors(b);
+}
+
+test "clockwork: clicking a planet selects it, clicking it again lets it go; Space pauses" {
+    const b = try openClockwork();
     defer b.close();
     try b.press("Space");
     try waitProbe(b, 1, is(1));
@@ -136,7 +163,7 @@ test "clockwork: clicking a planet selects it, clicking it again lets it go; Spa
 }
 
 test "clockwork: clicking a walker brings it to the front" {
-    const b = try open("clockwork");
+    const b = try openClockwork();
     defer b.close();
     try b.press("Space");
     try waitProbe(b, 1, is(1));

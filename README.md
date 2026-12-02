@@ -345,6 +345,11 @@ is that game: its `index.html` is the game's page (no "All games" link, no `play
 no list), so `/` plays it. `hint` is shown at the bottom
 of its page until the first key or click. `width` and `height` set its app window.
 
+`cover` is an HTML fragment shown over the game's page when it opens: an intro, credits,
+a notice (with its own `<style>`; the box is `#cover`, fixed over the whole page). The
+game starts loading behind it at once. A click on an element with `data-gk-play` (focused
+at the start, so Enter or Space presses it) closes the cover; until then keys stay with it.
+
 ## The examples
 
 `examples/` holds plum's three games and Terrain Lab (`File.fetch`, `Texture.fromPixels`, `Renderer.quad`, the wheel, `Storage`, `tick_hz` and `world_mode`), built with the package exactly as another game would
