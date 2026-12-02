@@ -273,6 +273,8 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
     `.text_input: u21`, a typed character as a codepoint (encode with
     `std.unicode.utf8Encode`), for name fields. Add an `else => {}` to a `switch` over
     events. The canvas's context menu is suppressed.
+  - `gk.setCursorHidden(true)` hides the system pointer over the canvas, for a game that
+    draws its own cursor at the pointer; `false` shows it again. Native builds ignore it.
   - Keys (`gk.Key`, GLFW's numbers, by physical key): `space`, `a`..`z` (65..90, the
     capital's ASCII, whichever the case typed), `num0`..`num9` (48..57), `apostrophe`,
     `comma`, `minus`, `period`, `slash`, `semicolon`, `equal`, `left_bracket`,
