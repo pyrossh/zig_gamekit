@@ -139,6 +139,10 @@ pub const Event = union(enum) {
     /// A character typed (the key's text with the modifiers applied, so not for
     /// shortcuts). Encode it with `std.unicode.utf8Encode`.
     text_input: u21,
+    /// The page's `Game.cover` was closed by its play button: a user gesture, so sound can
+    /// play from here on (a game that waits for the first click or key to start its music
+    /// can start it now).
+    cover_closed,
 };
 
 pub const max_held = 32;
@@ -157,6 +161,7 @@ pub const ev_pointer_down = 3;
 pub const ev_pointer_up = 4;
 pub const ev_wheel = 5;
 pub const ev_text = 6;
+pub const ev_cover_closed = 7;
 
 pub const Input = struct {
     held_keys: [max_held]u16 = undefined,
@@ -274,6 +279,7 @@ pub fn decode(words: []const u32, view: anytype, queue: *Queue) Input {
                 if (button == .left) queue.push(if (down) .{ .pointer_down = p } else .{ .pointer_up = p });
             },
             ev_wheel => queue.push(.{ .wheel = @bitCast(a) }),
+            ev_cover_closed => queue.push(.cover_closed),
             ev_text => {
                 const cp = std.math.cast(u21, a) orelse continue;
                 if (std.unicode.utf8ValidCodepoint(cp)) queue.push(.{ .text_input = cp });
@@ -313,7 +319,7 @@ test "the host's words become input and events in world units" {
             return @bitCast(v);
         }
     }.f;
-    words[0..6].* = .{ bits(20), bits(10), 0b11, 0b101, 2, 6 };
+    words[0..6].* = .{ bits(20), bits(10), 0b11, 0b101, 2, 7 };
     words[6..8].* = .{ Key.w, Key.space };
     const events = [_][4]u32{
         .{ ev_key_down, Key.a, 0, 0 },
@@ -322,6 +328,7 @@ test "the host's words become input and events in world units" {
         .{ ev_wheel, bits(-1.5), 0, 0 },
         .{ ev_text, 0xe9, 0, 0 },
         .{ ev_text, 0xd800, 0, 0 }, // a surrogate is not a character
+        .{ ev_cover_closed, 0, 0, 0 },
     };
     for (events, 0..) |e, k| words[8 + k * 4 ..][0..4].* = e;
     var queue: Queue = .{};
@@ -333,7 +340,7 @@ test "the host's words become input and events in world units" {
     try std.testing.expect(in.shift and !in.ctrl and in.alt);
     try std.testing.expect(in.isHeld(Key.w) and in.isHeld(Key.space));
     const got = queue.slice();
-    try std.testing.expectEqual(@as(usize, 6), got.len);
+    try std.testing.expectEqual(@as(usize, 7), got.len);
     try std.testing.expectEqual(@as(u16, Key.a), got[0].key_down);
     try std.testing.expectEqual(Button.left, got[1].mouse_down.button);
     try std.testing.expectEqual(@as(f32, 120), got[1].mouse_down.x);
@@ -341,4 +348,5 @@ test "the host's words become input and events in world units" {
     try std.testing.expectEqual(Button.right, got[3].mouse_up.button);
     try std.testing.expectEqual(@as(f32, -1.5), got[4].wheel);
     try std.testing.expectEqual(@as(u21, 0xe9), got[5].text_input);
+    try std.testing.expect(got[6] == .cover_closed);
 }

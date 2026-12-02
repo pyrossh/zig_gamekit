@@ -45,6 +45,8 @@
         cover.remove();
         removeEventListener("keydown", keep);
         removeEventListener("keyup", keep);
+        // Still inside the click: the host resumes audio and tells the game (.cover_closed).
+        dispatchEvent(new Event("gk-cover-closed"));
       });
       document.body.append(cover);
       cover.querySelector("[data-gk-play]")?.focus();

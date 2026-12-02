@@ -271,7 +271,7 @@ The rules are plain functions of plain data, so `update` is easy to test nativel
     button, so a left click is both a `pointer_down` and a `mouse_down`); `.wheel: f32` in
     notches, positive away from the user (a mouse notch is 1, trackpads give fractions);
     `.text_input: u21`, a typed character as a codepoint (encode with
-    `std.unicode.utf8Encode`), for name fields. Add an `else => {}` to a `switch` over
+    `std.unicode.utf8Encode`), for name fields; `.cover_closed`, the page's `cover` closed. Add an `else => {}` to a `switch` over
     events. The canvas's context menu is suppressed.
   - `gk.setCursorHidden(true)` hides the system pointer over the canvas, for a game that
     draws its own cursor at the pointer; `false` shows it again. Native builds ignore it.
@@ -349,6 +349,8 @@ of its page until the first key or click. `width` and `height` set its app windo
 a notice (with its own `<style>`; the box is `#cover`, fixed over the whole page). The
 game starts loading behind it at once. A click on an element with `data-gk-play` (focused
 at the start, so Enter or Space presses it) closes the cover; until then keys stay with it.
+Closing it is a gesture: the audio is resumed and the game gets a `.cover_closed` event,
+so music waiting for the first click can start on the play button.
 
 ## The examples
 

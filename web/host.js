@@ -429,7 +429,7 @@ void main() { o_col = texel() * v_col; }`;
 
   // Keys the page must not act on while a game is playing (scrolling, tabbing away, help).
   const GAME_KEYS = new Set([32, 258, 257, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 290, 291, 292, 293, 295, 296, 297, 298, 299]);
-  const EV_KEY_DOWN = 1, EV_KEY_UP = 2, EV_POINTER_DOWN = 3, EV_POINTER_UP = 4, EV_WHEEL = 5, EV_TEXT = 6;
+  const EV_KEY_DOWN = 1, EV_KEY_UP = 2, EV_POINTER_DOWN = 3, EV_POINTER_UP = 4, EV_WHEEL = 5, EV_TEXT = 6, EV_COVER_CLOSED = 7;
 
   // The input buffer's words (see engine/input.zig `decode`): the pointer, the buttons and
   // modifiers held, the held keys, and the events (kind, a, b, c) since the last frame.
@@ -500,6 +500,12 @@ void main() { o_col = texel() * v_col; }`;
       events.push(EV_WHEEL, bits(notches), 0, 0);
     }, { passive: false });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // game.html's cover closing, sent from inside its play button's click: a gesture, so
+    // the audio resumes here, and the game hears of it.
+    addEventListener("gk-cover-closed", () => {
+      onGesture();
+      events.push(EV_COVER_CLOSED, 0, 0, 0);
+    });
     addEventListener("blur", () => {
       held.clear();
       buttons = 0;
